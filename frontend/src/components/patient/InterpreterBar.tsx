@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Feedback';
 import { HandIcon } from '../ui/icons';
@@ -20,8 +21,34 @@ export function InterpreterBar({
   error?: string;
   onAction: () => void;
 }) {
+  const barRef = useRef<HTMLDivElement>(null);
+
+  // Publish the bar height so other fixed-height kiosk layouts can reserve
+  // room for it (it grows when an inline error is shown or on narrow screens).
+  useEffect(() => {
+    const element = barRef.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const apply = () => {
+      root.style.setProperty(
+        '--interpreter-bar-h',
+        `${Math.ceil(element.getBoundingClientRect().height)}px`,
+      );
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(element);
+    window.addEventListener('resize', apply);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', apply);
+      root.style.removeProperty('--interpreter-bar-h');
+    };
+  }, []);
+
   return (
     <div
+      ref={barRef}
       role="region"
       aria-label="Human interpreter help"
       className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-amber bg-amber-soft/95 shadow-[0_-4px_20px_rgb(22_33_31/0.14)] backdrop-blur supports-[backdrop-filter]:bg-amber-soft/90"

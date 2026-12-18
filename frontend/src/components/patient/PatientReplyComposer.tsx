@@ -6,11 +6,12 @@ import {
   type AppConfig,
   type Ticket,
 } from '../../lib/api';
+import { cn } from '../../lib/cn';
 import { TranslateFlow } from '../translation/TranslateFlow';
 import { Button } from '../ui/Button';
 import { Sheet } from '../ui/Dialog';
 import { Alert, Disclosure, Spinner } from '../ui/Feedback';
-import { Field, textareaClasses } from '../ui/Field';
+import { Field, inputClasses } from '../ui/Field';
 import { HandIcon, SendIcon } from '../ui/icons';
 
 /**
@@ -88,36 +89,41 @@ export function PatientReplyComposer({
         </p>
 
         <Disclosure summary="Type a reply">
-          <form onSubmit={sendTyped} className="space-y-4">
-            <Field
-              htmlFor="typed-reply"
-              label="Your reply"
-              hint="Type what you want reception to read."
-            >
-              <textarea
-                id="typed-reply"
-                value={typedText}
-                onChange={(event) => setTypedText(event.target.value)}
-                maxLength={2000}
-                rows={3}
-                disabled={typedBusy}
-                className={textareaClasses}
-              />
-            </Field>
+          <form onSubmit={sendTyped} className="space-y-3">
             {typedError && (
               <Alert tone="error" live="alert" title="Reply not sent">
                 {typedError}
               </Alert>
             )}
-            <Button
-              type="submit"
-              size="kiosk"
-              fullWidth
-              disabled={typedBusy || !typedText.trim()}
-              icon={typedBusy ? <Spinner className="h-5 w-5" /> : <SendIcon className="h-5 w-5" />}
-            >
-              {typedBusy ? 'Sending…' : 'Send typed reply'}
-            </Button>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <Field
+                htmlFor="typed-reply"
+                label="Your reply"
+                hint="Type what you want reception to read."
+                className="min-w-0 flex-1"
+              >
+                <textarea
+                  id="typed-reply"
+                  value={typedText}
+                  onChange={(event) => setTypedText(event.target.value)}
+                  maxLength={2000}
+                  rows={2}
+                  disabled={typedBusy}
+                  className={cn(inputClasses, 'min-h-20 resize-y leading-relaxed')}
+                />
+              </Field>
+              <Button
+                type="submit"
+                size="kiosk"
+                className="w-full shrink-0 sm:w-auto"
+                disabled={typedBusy || !typedText.trim()}
+                icon={
+                  typedBusy ? <Spinner className="h-5 w-5" /> : <SendIcon className="h-5 w-5" />
+                }
+              >
+                {typedBusy ? 'Sending…' : 'Send typed reply'}
+              </Button>
+            </div>
           </form>
         </Disclosure>
       </div>

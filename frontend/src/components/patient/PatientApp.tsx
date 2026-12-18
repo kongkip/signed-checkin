@@ -202,9 +202,18 @@ export function PatientApp() {
     ? 'Ask for an interpreter again'
     : 'Ask for an interpreter';
 
+  // From tablet up the waiting view is an app-style viewport: each column
+  // scrolls internally and the reply / start actions stay pinned in view.
+  const shellClass =
+    step === 'welcome'
+      ? 'flex min-h-dvh flex-col bg-canvas'
+      : step === 'waiting'
+        ? 'flex min-h-dvh flex-col bg-canvas md:h-dvh md:overflow-hidden'
+        : 'min-h-dvh bg-canvas';
+
   return (
-    <div className={step === 'welcome' ? 'flex min-h-dvh flex-col bg-canvas' : 'min-h-dvh bg-canvas'}>
-      <header className="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-6 lg:px-8">
+    <div className={shellClass}>
+      <header className="mx-auto w-full max-w-6xl shrink-0 px-4 pt-5 sm:px-6 lg:px-8">
         <Brand size="sm" />
       </header>
 

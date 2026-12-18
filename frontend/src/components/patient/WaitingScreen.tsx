@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppConfig, Ticket } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import {
@@ -125,6 +125,12 @@ export function WaitingScreen({
   const stage = ticketStage(ticket);
   const interpreterFlow = interpreterRequested(ticket);
   const reference = ticket.id.replace(/-/g, '').slice(0, 8).toUpperCase();
+  const feedRef = useRef<HTMLDivElement>(null);
+  const firstFeedScroll = useRef(true);
+  const stickToBottom = useRef(true);
+  const messages = ticket.messages ?? [];
+  const lastMessageId = messages[messages.length - 1]?.id ?? '';
+  const messageCount = messages.length;
 
   useEffect(() => {
     if (!notice) return;
@@ -132,92 +138,127 @@ export function WaitingScreen({
     return () => window.clearTimeout(id);
   }, [notice, onNotice]);
 
+  // On the app-style waiting layout the update + conversation pane scrolls
+  // inside the viewport; keep the newest message in view as replies arrive.
+  useEffect(() => {
+    const element = feedRef.current;
+    if (!element) return;
+    stickToBottom.current = true;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior =
+      firstFeedScroll.current || reduceMotion ? 'auto' : 'smooth';
+    firstFeedScroll.current = false;
+    element.scrollTo({ top: element.scrollHeight, behavior });
+  }, [lastMessageId, messageCount]);
+
+  // When the feed is resized (for example, the typed reply form opens), keep
+  // the newest message in view if the reader was already at the bottom.
+  useEffect(() => {
+    const element = feedRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  function handleFeedScroll() {
+    const element = feedRef.current;
+    if (!element) return;
+    stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 24;
+  }
+
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pb-56 pt-4 sm:px-6 sm:pb-44 lg:px-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="flex items-center gap-1.5 text-sm font-bold text-primary">
-            <CheckCircleIcon className="h-5 w-5" />
-            Check-in sent
-          </p>
-          <h1 className="mt-1 text-balance text-3xl font-bold leading-tight tracking-tight text-ink sm:text-4xl">
-            {stage === 'completed' ? 'This request is complete' : 'Request received'}
-          </h1>
-          <p className="mt-2 text-[15px] text-ink-secondary">
-            Reference{' '}
-            <span className="inline-block rounded-md border border-line bg-sage px-2 py-0.5 font-mono text-sm font-bold tracking-wider text-ink">
-              {reference}
-            </span>
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-56 pt-4 sm:px-6 sm:pb-44 md:min-h-0 md:pb-[calc(var(--interpreter-bar-h,4.75rem)+1rem)] lg:px-8">
+      <div className="shrink-0">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="flex items-center gap-1.5 text-sm font-bold text-primary">
+              <CheckCircleIcon className="h-5 w-5" />
+              Check-in sent
+            </p>
+            <h1 className="mt-1 text-balance text-3xl font-bold leading-tight tracking-tight text-ink sm:text-4xl">
+              {stage === 'completed' ? 'This request is complete' : 'Request received'}
+            </h1>
+            <p className="mt-2 text-[15px] text-ink-secondary">
+              Reference{' '}
+              <span className="inline-block rounded-md border border-line bg-sage px-2 py-0.5 font-mono text-sm font-bold tracking-wider text-ink">
+                {reference}
+              </span>
+            </p>
+          </div>
+          <p className="max-w-xs text-sm leading-snug text-ink-muted">
+            This page updates on its own. Keep it open to see reception’s reply.
           </p>
         </div>
-        <p className="max-w-xs text-sm leading-snug text-ink-muted">
-          This page updates on its own. Keep it open to see reception’s reply.
-        </p>
-      </div>
 
-      <div className="mt-5 space-y-3">
-        {sessionExpired && (
-          <Alert tone="warning" title="This patient session has ended.">
-            You can still read this page, but you can’t send new replies or feedback. Start a new
-            check-in to contact reception again.
-          </Alert>
-        )}
-        {pollError && (
-          <Alert tone="warning" title="Updates paused">
-            {pollError}
-          </Alert>
-        )}
-        {notice && (
-          <Alert tone="success" live="status">
-            {notice}
-          </Alert>
-        )}
-      </div>
-
-      <div className="mt-5 grid gap-5 lg:grid-cols-[5fr_7fr] lg:items-start">
-        <div className="space-y-4">
-          {stage === 'completed' ? (
-            <CompletePanel />
-          ) : interpreterFlow ? (
-            <section
-              aria-labelledby="tracker-heading"
-              className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
-            >
-              <div className="flex items-center gap-2">
-                <HandIcon className="h-5 w-5 text-amber" />
-                <h2 id="tracker-heading" className="text-lg font-bold leading-snug text-ink">
-                  Interpreter request
-                </h2>
-              </div>
-              <div className="mt-4">
-                <InterpreterSteps ticket={ticket} audience="patient" />
-              </div>
-            </section>
-          ) : (
-            <section
-              aria-labelledby="tracker-heading"
-              className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
-            >
-              <h2 id="tracker-heading" className="text-lg font-bold leading-snug text-ink">
-                Progress
-              </h2>
-              <div className="mt-4">
-                <RequestTracker ticket={ticket} />
-              </div>
-            </section>
+        <div className="mt-5 space-y-3">
+          {sessionExpired && (
+            <Alert tone="warning" title="This patient session has ended.">
+              You can still read this page, but you can’t send new replies or feedback. Start a
+              new check-in to contact reception again.
+            </Alert>
           )}
+          {pollError && (
+            <Alert tone="warning" title="Updates paused">
+              {pollError}
+            </Alert>
+          )}
+          {notice && (
+            <Alert tone="success" live="status">
+              {notice}
+            </Alert>
+          )}
+        </div>
+      </div>
 
-          <WhatYouSent ticket={ticket} />
+      <div className="mt-5 grid gap-5 md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:grid-rows-[minmax(0,1fr)]">
+        <div className="flex min-h-0 min-w-0 flex-col gap-4">
+          <div className="space-y-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain md:pr-1">
+            {stage === 'completed' ? (
+              <CompletePanel />
+            ) : interpreterFlow ? (
+              <section
+                aria-labelledby="tracker-heading"
+                className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
+              >
+                <div className="flex items-center gap-2">
+                  <HandIcon className="h-5 w-5 text-amber" />
+                  <h2 id="tracker-heading" className="text-lg font-bold leading-snug text-ink">
+                    Interpreter request
+                  </h2>
+                </div>
+                <div className="mt-4">
+                  <InterpreterSteps ticket={ticket} audience="patient" />
+                </div>
+              </section>
+            ) : (
+              <section
+                aria-labelledby="tracker-heading"
+                className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
+              >
+                <h2 id="tracker-heading" className="text-lg font-bold leading-snug text-ink">
+                  Progress
+                </h2>
+                <div className="mt-4">
+                  <RequestTracker ticket={ticket} />
+                </div>
+              </section>
+            )}
 
-          <FeedbackDisclosure
-            ticket={ticket}
-            patientToken={patientToken}
-            sessionExpired={sessionExpired}
-            onRefresh={onRefresh}
-            onExpired={onExpired}
-          />
+            <WhatYouSent ticket={ticket} />
 
-          <div className="pt-1">
+            <FeedbackDisclosure
+              ticket={ticket}
+              patientToken={patientToken}
+              sessionExpired={sessionExpired}
+              onRefresh={onRefresh}
+              onExpired={onExpired}
+            />
+          </div>
+
+          <div className="shrink-0 pt-1">
             <Button
               variant="secondary"
               size="kiosk"
@@ -229,23 +270,31 @@ export function WaitingScreen({
           </div>
         </div>
 
-        <div className="space-y-5">
-          <ReceptionUpdate
-            ticket={ticket}
-            patientToken={patientToken}
-            sessionExpired={sessionExpired}
-          />
-          <MessageThread ticket={ticket} />
-          {!sessionExpired && (
-            <PatientReplyComposer
-              config={config}
+        <div className="flex min-h-0 min-w-0 flex-col gap-5">
+          <div
+            ref={feedRef}
+            onScroll={handleFeedScroll}
+            className="space-y-5 md:min-h-28 md:flex-1 md:overflow-y-auto md:overscroll-contain md:pr-1"
+          >
+            <ReceptionUpdate
               ticket={ticket}
               patientToken={patientToken}
-              onTicket={onTicket}
-              onNotice={onNotice}
-              onExpired={onExpired}
-              onEscalate={onEscalate}
+              sessionExpired={sessionExpired}
             />
+            <MessageThread ticket={ticket} />
+          </div>
+          {!sessionExpired && (
+            <div className="shrink-0 md:min-h-0 md:shrink md:overflow-y-auto md:pr-1">
+              <PatientReplyComposer
+                config={config}
+                ticket={ticket}
+                patientToken={patientToken}
+                onTicket={onTicket}
+                onNotice={onNotice}
+                onExpired={onExpired}
+                onEscalate={onEscalate}
+              />
+            </div>
           )}
         </div>
       </div>
