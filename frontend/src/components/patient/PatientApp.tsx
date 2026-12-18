@@ -213,9 +213,11 @@ export function PatientApp() {
 
   return (
     <div className={shellClass}>
-      <header className="mx-auto w-full max-w-6xl shrink-0 px-4 pt-5 sm:px-6 lg:px-8">
-        <Brand size="sm" />
-      </header>
+      {step !== 'waiting' && (
+        <header className="mx-auto w-full max-w-6xl shrink-0 px-4 pt-5 sm:px-6 lg:px-8">
+          <Brand size="sm" />
+        </header>
+      )}
 
       {step === 'welcome' && (
         <WelcomeScreen

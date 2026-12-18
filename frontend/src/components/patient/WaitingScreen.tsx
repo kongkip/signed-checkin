@@ -3,12 +3,14 @@ import type { AppConfig, Ticket } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import {
   interpreterRequested,
+  latestStaffMessage,
   ticketStage,
 } from '../../lib/ticketState';
 import { InterpreterSteps } from '../status/InterpreterSteps';
+import { Brand } from '../ui/Brand';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { Alert, Disclosure } from '../ui/Feedback';
+import { Alert, Disclosure, StatusChip } from '../ui/Feedback';
 import { CheckCircleIcon, HandIcon } from '../ui/icons';
 import { FeedbackDisclosure } from './FeedbackDisclosure';
 import { MessageThread } from './MessageThread';
@@ -125,9 +127,16 @@ export function WaitingScreen({
   const stage = ticketStage(ticket);
   const interpreterFlow = interpreterRequested(ticket);
   const reference = ticket.id.replace(/-/g, '').slice(0, 8).toUpperCase();
+  const hasStaffReply = latestStaffMessage(ticket) !== null;
+  const statusLabel =
+    stage === 'completed'
+      ? 'This request is complete'
+      : hasStaffReply
+        ? 'Reception replied'
+        : 'Request received';
   const feedRef = useRef<HTMLDivElement>(null);
   const firstFeedScroll = useRef(true);
-  const stickToBottom = useRef(true);
+  const stickToBottom = useRef(false);
   const messages = ticket.messages ?? [];
   const lastMessageId = messages[messages.length - 1]?.id ?? '';
   const messageCount = messages.length;
@@ -143,11 +152,13 @@ export function WaitingScreen({
   useEffect(() => {
     const element = feedRef.current;
     if (!element) return;
+    if (firstFeedScroll.current) {
+      firstFeedScroll.current = false;
+      return;
+    }
     stickToBottom.current = true;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const behavior: ScrollBehavior =
-      firstFeedScroll.current || reduceMotion ? 'auto' : 'smooth';
-    firstFeedScroll.current = false;
+    const behavior: ScrollBehavior = reduceMotion ? 'auto' : 'smooth';
     element.scrollTo({ top: element.scrollHeight, behavior });
   }, [lastMessageId, messageCount]);
 
@@ -172,50 +183,65 @@ export function WaitingScreen({
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-56 pt-4 sm:px-6 sm:pb-44 md:min-h-0 md:pb-[calc(var(--interpreter-bar-h,4.75rem)+1rem)] lg:px-8">
       <div className="shrink-0">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="flex items-center gap-1.5 text-sm font-bold text-primary">
-              <CheckCircleIcon className="h-5 w-5" />
-              Check-in sent
-            </p>
-            <h1 className="mt-1 text-balance text-3xl font-bold leading-tight tracking-tight text-ink sm:text-4xl">
-              {stage === 'completed' ? 'This request is complete' : 'Request received'}
-            </h1>
-            <p className="mt-2 text-[15px] text-ink-secondary">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Brand size="sm" />
+            <span
+              className="inline-flex"
+              title="This page updates on its own. Keep it open to see reception’s reply."
+            >
+              <StatusChip
+                tone={stage === 'completed' || hasStaffReply ? 'success' : 'info'}
+                icon={<CheckCircleIcon className="h-4 w-4" />}
+              >
+                {statusLabel}
+              </StatusChip>
+            </span>
+            <p className="text-xs font-medium text-ink-secondary">
               Reference{' '}
-              <span className="inline-block rounded-md border border-line bg-sage px-2 py-0.5 font-mono text-sm font-bold tracking-wider text-ink">
-                {reference}
-              </span>
+              <span className="font-mono font-bold tracking-wider text-ink">{reference}</span>
+            </p>
+            <p className="hidden text-xs leading-snug text-ink-muted xl:inline">
+              This page updates on its own. Keep it open to see reception’s reply.
             </p>
           </div>
-          <p className="max-w-xs text-sm leading-snug text-ink-muted">
-            This page updates on its own. Keep it open to see reception’s reply.
-          </p>
+          <button
+            type="button"
+            onClick={() => setConfirmOpen(true)}
+            className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-primary underline decoration-line-strong underline-offset-4 hover:text-primary-hover"
+          >
+            Start a new check-in
+          </button>
         </div>
+        <h1 className="sr-only">
+          {stage === 'completed' ? 'This request is complete' : 'Request received'}
+        </h1>
 
-        <div className="mt-5 space-y-3">
-          {sessionExpired && (
-            <Alert tone="warning" title="This patient session has ended.">
-              You can still read this page, but you can’t send new replies or feedback. Start a
-              new check-in to contact reception again.
-            </Alert>
-          )}
-          {pollError && (
-            <Alert tone="warning" title="Updates paused">
-              {pollError}
-            </Alert>
-          )}
-          {notice && (
-            <Alert tone="success" live="status">
-              {notice}
-            </Alert>
-          )}
-        </div>
+        {(sessionExpired || pollError || notice) && (
+          <div className="mt-3 space-y-3">
+            {sessionExpired && (
+              <Alert tone="warning" title="This patient session has ended.">
+                You can still read this page, but you can’t send new replies or feedback. Start a
+                new check-in to contact reception again.
+              </Alert>
+            )}
+            {pollError && (
+              <Alert tone="warning" title="Updates paused">
+                {pollError}
+              </Alert>
+            )}
+            {notice && (
+              <Alert tone="success" live="status">
+                {notice}
+              </Alert>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="mt-5 grid gap-5 md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:grid-rows-[minmax(0,1fr)]">
+      <div className="mt-4 grid gap-5 md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:grid-rows-[minmax(0,1fr)]">
         <div className="flex min-h-0 min-w-0 flex-col gap-4">
-          <div className="space-y-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain md:pr-1">
+          <div className="scrollbar-none space-y-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain">
             {stage === 'completed' ? (
               <CompletePanel />
             ) : interpreterFlow ? (
@@ -234,39 +260,10 @@ export function WaitingScreen({
                 </div>
               </section>
             ) : (
-              <section
-                aria-labelledby="tracker-heading"
-                className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
-              >
-                <h2 id="tracker-heading" className="text-lg font-bold leading-snug text-ink">
-                  Progress
-                </h2>
-                <div className="mt-4">
-                  <RequestTracker ticket={ticket} />
-                </div>
-              </section>
+              <RequestTracker ticket={ticket} />
             )}
 
             <WhatYouSent ticket={ticket} />
-
-            <FeedbackDisclosure
-              ticket={ticket}
-              patientToken={patientToken}
-              sessionExpired={sessionExpired}
-              onRefresh={onRefresh}
-              onExpired={onExpired}
-            />
-          </div>
-
-          <div className="shrink-0 pt-1">
-            <Button
-              variant="secondary"
-              size="kiosk"
-              fullWidth
-              onClick={() => setConfirmOpen(true)}
-            >
-              Start a new check-in
-            </Button>
           </div>
         </div>
 
@@ -274,17 +271,24 @@ export function WaitingScreen({
           <div
             ref={feedRef}
             onScroll={handleFeedScroll}
-            className="space-y-5 md:min-h-28 md:flex-1 md:overflow-y-auto md:overscroll-contain md:pr-1"
+            className="scrollbar-none space-y-5 md:min-h-[40dvh] md:flex-1 md:overflow-y-auto md:overscroll-contain"
           >
             <ReceptionUpdate
               ticket={ticket}
               patientToken={patientToken}
               sessionExpired={sessionExpired}
             />
+            <FeedbackDisclosure
+              ticket={ticket}
+              patientToken={patientToken}
+              sessionExpired={sessionExpired}
+              onRefresh={onRefresh}
+              onExpired={onExpired}
+            />
             <MessageThread ticket={ticket} />
           </div>
           {!sessionExpired && (
-            <div className="shrink-0 md:min-h-0 md:shrink md:overflow-y-auto md:pr-1">
+            <div className="scrollbar-none shrink-0 md:max-h-[30dvh] md:overflow-y-auto">
               <PatientReplyComposer
                 config={config}
                 ticket={ticket}

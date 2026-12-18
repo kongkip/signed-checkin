@@ -32,5 +32,17 @@ export function RequestTracker({ ticket }: { ticket: Ticket }) {
     },
   ];
 
-  return <ProgressTrail steps={steps} label="Request progress" />;
+  return (
+    <section
+      aria-labelledby="tracker-heading"
+      className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
+    >
+      <h2 id="tracker-heading" className="text-lg font-bold leading-snug text-ink">
+        Progress
+      </h2>
+      <div className="mt-4">
+        <ProgressTrail steps={steps} label="Request progress" />
+      </div>
+    </section>
+  );
 }

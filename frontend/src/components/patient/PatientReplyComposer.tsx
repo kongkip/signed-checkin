@@ -10,7 +10,7 @@ import { cn } from '../../lib/cn';
 import { TranslateFlow } from '../translation/TranslateFlow';
 import { Button } from '../ui/Button';
 import { Sheet } from '../ui/Dialog';
-import { Alert, Disclosure, Spinner } from '../ui/Feedback';
+import { Alert, Spinner } from '../ui/Feedback';
 import { Field, inputClasses } from '../ui/Field';
 import { HandIcon, SendIcon } from '../ui/icons';
 
@@ -38,6 +38,7 @@ export function PatientReplyComposer({
   const [typedText, setTypedText] = useState('');
   const [typedBusy, setTypedBusy] = useState(false);
   const [typedError, setTypedError] = useState('');
+  const [typedOpen, setTypedOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetBusy, setSheetBusy] = useState(false);
 
@@ -64,32 +65,47 @@ export function PatientReplyComposer({
   }
 
   return (
-    <section
-      aria-labelledby="reply-heading"
-      className="rounded-2xl border border-line bg-surface p-5 sm:p-6"
-    >
-      <h2 id="reply-heading" className="text-lg font-bold leading-snug text-ink">
-        Reply to reception
-      </h2>
-      <p className="mt-1 text-sm leading-snug text-ink-secondary">
+    <>
+      <p className="mb-2 px-1 text-xs leading-snug text-ink-muted">
         Use made-up details only. Replies go to reception and appear in the conversation.
       </p>
+      <section
+        aria-labelledby="reply-heading"
+        className="rounded-2xl border border-line bg-surface p-4"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <div className="min-w-0">
+            <h2 id="reply-heading" className="text-lg font-bold leading-snug text-ink">
+              Reply to reception
+            </h2>
+            <p className="mt-1 text-sm leading-snug text-ink-muted">
+              Record a short reply. You’ll check the text before it is sent.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 sm:shrink-0">
+            <Button
+              size="md"
+              className="min-h-14! flex-1 px-5 text-base sm:flex-none"
+              onClick={() => setSheetOpen(true)}
+              icon={<HandIcon className="h-5 w-5" />}
+            >
+              Reply with ASL video
+            </Button>
+            <Button
+              variant="ghost"
+              size="md"
+              aria-expanded={typedOpen}
+              aria-controls="typed-reply-form"
+              onClick={() => setTypedOpen((open) => !open)}
+              className="shrink-0 px-2 text-primary underline decoration-line-strong underline-offset-4"
+            >
+              Type a reply
+            </Button>
+          </div>
+        </div>
 
-      <div className="mt-4 space-y-3">
-        <Button
-          size="kiosk"
-          fullWidth
-          onClick={() => setSheetOpen(true)}
-          icon={<HandIcon className="h-5 w-5" />}
-        >
-          Reply with ASL video
-        </Button>
-        <p className="text-center text-sm leading-snug text-ink-muted">
-          Record a short reply. You’ll check the text before it is sent.
-        </p>
-
-        <Disclosure summary="Type a reply">
-          <form onSubmit={sendTyped} className="space-y-3">
+        {typedOpen && (
+          <form id="typed-reply-form" onSubmit={sendTyped} className="mt-3 space-y-3">
             {typedError && (
               <Alert tone="error" live="alert" title="Reply not sent">
                 {typedError}
@@ -114,19 +130,20 @@ export function PatientReplyComposer({
               </Field>
               <Button
                 type="submit"
-                size="kiosk"
+                variant="secondary"
+                size="md"
                 className="w-full shrink-0 sm:w-auto"
                 disabled={typedBusy || !typedText.trim()}
                 icon={
-                  typedBusy ? <Spinner className="h-5 w-5" /> : <SendIcon className="h-5 w-5" />
+                  typedBusy ? <Spinner className="h-4 w-4" /> : <SendIcon className="h-4 w-4" />
                 }
               >
                 {typedBusy ? 'Sending…' : 'Send typed reply'}
               </Button>
             </div>
           </form>
-        </Disclosure>
-      </div>
+        )}
+      </section>
 
       <Sheet
         open={sheetOpen}
@@ -183,6 +200,6 @@ export function PatientReplyComposer({
           </Button>
         </div>
       </Sheet>
-    </section>
+    </>
   );
 }

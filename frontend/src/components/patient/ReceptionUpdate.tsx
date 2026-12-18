@@ -55,10 +55,6 @@ function AvatarVideo({
 
   return (
     <div className="space-y-2.5 border-t border-line pt-4">
-      <p className="flex items-center gap-2 text-sm font-semibold text-ink-secondary">
-        <SparklesIcon className="h-4 w-4 shrink-0 text-primary" />
-        Signing avatar video · AI-generated
-      </p>
       {loadState.status === 'loading' && (
         <p className="flex items-center gap-2 text-sm text-ink-secondary">
           <Spinner className="h-4 w-4 text-primary" />
@@ -76,7 +72,7 @@ function AvatarVideo({
         </div>
       )}
       {loadState.status === 'ready' && (
-        <>
+        <figure className="space-y-2">
           <video
             key={loadState.url}
             src={loadState.url}
@@ -84,15 +80,27 @@ function AvatarVideo({
             playsInline
             preload="metadata"
             aria-label={`Signing avatar video: ${caption}`}
-            className="aspect-video w-full rounded-xl bg-ink object-contain"
+            className="mx-auto block h-auto max-h-[min(60dvh,34rem)] w-full max-w-2xl rounded-2xl border border-line bg-black"
           >
             Your browser can’t play this video. The written update above has the same message.
           </video>
-          <p className="text-sm leading-relaxed text-ink-muted">
-            AI-generated signing may differ from the written update. The written update above is
-            the exact message.
-          </p>
-        </>
+          <figcaption className="space-y-1.5">
+            <p className="flex items-center gap-2 text-sm font-semibold text-ink-secondary">
+              <SparklesIcon className="h-4 w-4 shrink-0 text-primary" />
+              Signing avatar video · AI-generated
+            </p>
+            <p className="text-sm leading-relaxed text-ink-muted">
+              AI-generated signing may differ from the written update. The written update above is
+              the exact message.
+            </p>
+          </figcaption>
+        </figure>
+      )}
+      {loadState.status !== 'ready' && (
+        <p className="flex items-center gap-2 text-sm font-semibold text-ink-secondary">
+          <SparklesIcon className="h-4 w-4 shrink-0 text-primary" />
+          Signing avatar video · AI-generated
+        </p>
       )}
     </div>
   );

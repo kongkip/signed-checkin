@@ -53,7 +53,7 @@ export function InterpreterBar({
       aria-label="Human interpreter help"
       className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-amber bg-amber-soft/95 shadow-[0_-4px_20px_rgb(22_33_31/0.14)] backdrop-blur supports-[backdrop-filter]:bg-amber-soft/90"
     >
-      <div className="mx-auto w-full max-w-6xl px-4 py-3.5 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-2 sm:px-6 lg:px-8">
         {error && (
           <p
             role="alert"
@@ -81,10 +81,10 @@ export function InterpreterBar({
           </div>
           <Button
             variant="humanSolid"
-            size="kiosk"
+            size="md"
             onClick={onAction}
             disabled={busy || disabled}
-            icon={busy ? <Spinner className="h-5 w-5" /> : <HandIcon className="h-5 w-5" />}
+            icon={busy ? <Spinner className="h-4 w-4" /> : <HandIcon className="h-4 w-4" />}
             className="shrink-0"
           >
             {busy ? 'Asking reception…' : label}
