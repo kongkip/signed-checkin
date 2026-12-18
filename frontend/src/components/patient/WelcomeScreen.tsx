@@ -47,7 +47,7 @@ export function WelcomeScreen({
   const practice = config.recognition_mode === 'mock';
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 pb-10 pt-4 sm:px-6 sm:pb-14">
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-6 pt-4 sm:px-6 sm:pb-8 lg:px-8">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <StatusChip tone="neutral" icon={<HandIcon className="h-3.5 w-3.5" />}>
@@ -188,22 +188,24 @@ export function WelcomeScreen({
         </Disclosure>
       </div>
 
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
-        <Button
-          variant="ghost"
-          size="md"
-          onClick={() => setAboutOpen(true)}
-          icon={<ShieldIcon className="h-5 w-5" />}
-        >
-          About this demo
-        </Button>
-        <RouteLink
-          to="/reception"
-          className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-ink-secondary underline decoration-line-strong underline-offset-4 hover:text-primary"
-        >
-          Staff sign in
-        </RouteLink>
-      </div>
+      <footer className="mt-auto pt-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
+          <Button
+            variant="ghost"
+            size="md"
+            onClick={() => setAboutOpen(true)}
+            icon={<ShieldIcon className="h-5 w-5" />}
+          >
+            About this demo
+          </Button>
+          <RouteLink
+            to="/reception"
+            className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-ink-secondary underline decoration-line-strong underline-offset-4 hover:text-primary"
+          >
+            Staff sign in
+          </RouteLink>
+        </div>
+      </footer>
 
       <Dialog
         open={aboutOpen}

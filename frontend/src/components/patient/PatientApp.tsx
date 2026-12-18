@@ -203,7 +203,7 @@ export function PatientApp() {
     : 'Ask for an interpreter';
 
   return (
-    <div className="min-h-dvh bg-canvas">
+    <div className={step === 'welcome' ? 'flex min-h-dvh flex-col bg-canvas' : 'min-h-dvh bg-canvas'}>
       <header className="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-6 lg:px-8">
         <Brand size="sm" />
       </header>
