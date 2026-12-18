@@ -5,6 +5,7 @@ from checkin import views
 urlpatterns = [
     path('api/config/', views.config),
     path('api/recognize/', views.recognize),
+    path('api/video/youtube/', views.youtube_import),
     path('api/queue/', views.queue),
     path('api/queue/<uuid:pk>/', views.detail),
     path('api/queue/<uuid:pk>/messages/', views.ticket_messages),

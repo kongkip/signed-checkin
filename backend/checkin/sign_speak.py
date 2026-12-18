@@ -309,6 +309,13 @@ def _generation_output(result, fallback_model, fallback_avatar):
     }
 
 
+def avatar_config():
+    """Configured avatar model and id used for signing-avatar replies."""
+    model = os.getenv('SIGN_SPEAK_AVATAR_MODEL', AVATAR_MODEL_DEFAULT).strip() or AVATAR_MODEL_DEFAULT
+    avatar_id = os.getenv('SIGN_SPEAK_AVATAR_ID', AVATAR_ID_DEFAULT).strip() or AVATAR_ID_DEFAULT
+    return model, avatar_id
+
+
 def generate_avatar(text, *, force_live=False):
     """Generate an ASL avatar video for a short reply via Sign-Speak SLG."""
     if not force_live and provider_avatar_mode() == 'mock':
@@ -326,8 +333,7 @@ def generate_avatar(text, *, force_live=False):
     clean_text = (text or '').strip()
     if not clean_text:
         raise SignSpeakError('Avatar text is required', code='empty_text')
-    model = os.getenv('SIGN_SPEAK_AVATAR_MODEL', AVATAR_MODEL_DEFAULT).strip() or AVATAR_MODEL_DEFAULT
-    avatar_id = os.getenv('SIGN_SPEAK_AVATAR_ID', AVATAR_ID_DEFAULT).strip() or AVATAR_ID_DEFAULT
+    model, avatar_id = avatar_config()
 
     with requests.Session() as session:
         session.headers.update({'Authorization': 'Bearer ' + api_key})

@@ -1,10 +1,12 @@
 import io
 import os
+import tempfile
 import time
 from datetime import timedelta
 from unittest.mock import patch
 
 import requests
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -14,7 +16,13 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import Feedback, Intake, Recognition, TicketMessage
+from .models import CachedAvatarReply, Feedback, Intake, Recognition, TicketMessage
+from .avatar_cache import (
+    CachedAvatarVideo,
+    avatar_cache_key,
+    download_avatar_video,
+    normalize_reply_text,
+)
 from .sign_speak import (
     BASE,
     SignSpeakError,
@@ -24,6 +32,12 @@ from .sign_speak import (
     refresh_avatar_url,
     submit_feedback,
     translate,
+)
+from .youtube import (
+    YouTubeImportError,
+    YouTubeVideo,
+    download_youtube_video,
+    parse_youtube_url,
 )
 
 
@@ -50,6 +64,9 @@ class ApiTestBase(TestCase):
         })
         env.start()
         self.addCleanup(env.stop)
+        download = patch('checkin.avatar_cache.download_avatar_video', return_value=None)
+        download.start()
+        self.addCleanup(download.stop)
         self.staff = make_staff()
 
     def tearDown(self):
@@ -318,10 +335,14 @@ class TicketWorkflowTests(ApiTestBase):
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(updated.json()['status'], 'Staff responded')
         self.assertEqual(updated.json()['reply'], 'Please come to reception.')
-        invalid = self.client.patch(
-            url, {'reply': 'Made-up reply'}, content_type='application/json'
+        blank = self.client.patch(
+            url, {'reply': '   '}, content_type='application/json'
         )
-        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(blank.status_code, 400)
+        too_long = self.client.patch(
+            url, {'reply': 'x' * 251}, content_type='application/json'
+        )
+        self.assertEqual(too_long.status_code, 400)
 
         patient_after = self.client.get(url, HTTP_X_PATIENT_TOKEN=token).json()
         self.assertEqual(patient_after['reply'], 'Please come to reception.')
@@ -879,6 +900,67 @@ class FeedbackTests(ApiTestBase):
         self.assertIn('No provider segments', response.json()['error'])
 
 
+class AvatarCacheDownloadTests(SimpleTestCase):
+    URL = 'https://storage.example.test/avatar.mp4?signature=example'
+
+    def test_download_accepts_generic_binary_type_mp4_and_rejects_non_video(self):
+        video = mp4_bytes()
+        upstream = FakeUpstream(video, headers={
+            'Content-Type': 'binary/octet-stream',
+            'Content-Length': str(len(video)),
+        })
+        with patch('checkin.avatar_cache.open_avatar_stream', return_value=upstream):
+            result = download_avatar_video(self.URL)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.data, video)
+        self.assertEqual(result.mime_type, 'video/mp4')
+        self.assertTrue(upstream.closed)
+
+        html = b'<html>not a video</html>'
+        for content_type in ('text/html', 'application/octet-stream'):
+            rejected = FakeUpstream(html, headers={'Content-Type': content_type})
+            with patch('checkin.avatar_cache.open_avatar_stream', return_value=rejected):
+                self.assertIsNone(download_avatar_video(self.URL))
+            self.assertTrue(rejected.closed)
+
+    def test_download_retries_one_transient_network_error_and_rejects_oversize(self):
+        video = mp4_bytes()
+        upstream = FakeUpstream(video, headers={'Content-Type': 'video/mp4'})
+        with patch(
+            'checkin.avatar_cache.open_avatar_stream',
+            side_effect=[SignSpeakError('network blip', code='network_error'), upstream],
+        ) as open_stream:
+            result = download_avatar_video(self.URL)
+        self.assertEqual(result.data, video)
+        self.assertEqual(open_stream.call_count, 2)
+
+        too_big = FakeUpstream(
+            b'x',
+            headers={'Content-Type': 'video/mp4', 'Content-Length': str(30 * 1024 * 1024 + 1)},
+        )
+        with patch('checkin.avatar_cache.open_avatar_stream', return_value=too_big):
+            self.assertIsNone(download_avatar_video(self.URL))
+        self.assertTrue(too_big.closed)
+
+
+class AvatarCacheKeyTests(SimpleTestCase):
+    @patch.dict(
+        os.environ,
+        {'SIGN_SPEAK_AVATAR_MODEL': 'slg.3.md', 'SIGN_SPEAK_AVATAR_ID': 'default-female'},
+    )
+    def test_cache_key_normalizes_reply_and_tracks_avatar_configuration(self):
+        self.assertEqual(
+            normalize_reply_text('  Please\t come  TO reception. '),
+            'please come to reception.',
+        )
+        base = avatar_cache_key('Please come to reception.')
+        self.assertEqual(base, avatar_cache_key('  please   COME to reception. '))
+        with patch.dict(os.environ, {'SIGN_SPEAK_AVATAR_ID': 'default-male'}):
+            self.assertNotEqual(base, avatar_cache_key('Please come to reception.'))
+        with patch.dict(os.environ, {'SIGN_SPEAK_AVATAR_MODEL': 'slg.3.sm'}):
+            self.assertNotEqual(base, avatar_cache_key('Please come to reception.'))
+
+
 class AvatarReplyTests(ApiTestBase):
     REPLY = 'Please come to reception.'
 
@@ -913,6 +995,57 @@ class AvatarReplyTests(ApiTestBase):
             'job_id': job_id,
             'segments': [],
         }
+
+    @patch.dict(os.environ, {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'})
+    def test_custom_reply_is_signed_and_not_added_to_fixed_reply_cache(self):
+        ticket = self.create_ticket()
+        url = f'/api/queue/{ticket["id"]}/'
+        self.assertEqual(self.login_staff(self.client).status_code, 200)
+        custom = 'Synthetic custom update'
+        with patch(
+            'checkin.views.generate_avatar', return_value=self.live_avatar_result(job_id='slggen_custom')
+        ) as generate:
+            response = self.client.patch(
+                url,
+                {'reply': f'  {custom}  '},
+                content_type='application/json',
+            )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['reply'], custom)
+        self.assertEqual(data['status'], 'Staff responded')
+        self.assertEqual(data['avatar']['status'], 'ready')
+        self.assertTrue(data['avatar']['available'])
+        self.assertEqual(data['avatar']['video_url'], f'/api/queue/{ticket["id"]}/avatar/')
+        self.assertEqual(data['avatar']['caption'], custom)
+        self.assertIsNotNone(data['avatar']['generated_at'])
+        self.assertEqual(data['messages'][-1]['source'], 'staff_reply')
+        self.assertEqual(data['messages'][-1]['text'], custom)
+        generate.assert_called_once_with(custom)
+
+        stored = Intake.objects.get(pk=ticket['id'])
+        self.assertEqual(stored.reply, custom)
+        self.assertEqual(stored.avatar_status, Intake.AVATAR_STATUS_READY)
+        self.assertEqual(stored.avatar_text, custom)
+        self.assertEqual(stored.avatar_cache_key, '')
+        self.assertEqual(CachedAvatarReply.objects.count(), 0)
+
+    def test_mock_custom_reply_disables_video_without_provider_call(self):
+        ticket = self.create_ticket()
+        self.assertEqual(self.login_staff(self.client).status_code, 200)
+        with patch('checkin.views.generate_avatar') as provider_generate:
+            response = self.client.patch(
+                f'/api/queue/{ticket["id"]}/',
+                {'reply': 'Synthetic custom update'},
+                content_type='application/json',
+            )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['reply'], 'Synthetic custom update')
+        self.assertEqual(data['avatar']['status'], 'disabled')
+        self.assertFalse(data['avatar']['available'])
+        self.assertIsNone(data['avatar']['video_url'])
+        provider_generate.assert_not_called()
 
     def test_mock_avatar_reply_disables_video_without_provider_call(self):
         ticket = self.create_ticket()
@@ -1084,6 +1217,133 @@ class AvatarReplyTests(ApiTestBase):
         self.assertEqual(no_video.status_code, 404)
 
     @patch.dict(os.environ, {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'})
+    def test_fixed_reply_cache_saves_video_and_loads_immediately_for_later_tickets(self):
+        video = b'\x00\x00\x00\x18ftypisom' + b'cached-synthetic-video'
+        with patch(
+            'checkin.avatar_cache.download_avatar_video',
+            return_value=CachedAvatarVideo(data=video, mime_type='video/mp4'),
+        ) as download, patch(
+            'checkin.views.generate_avatar', return_value=self.live_avatar_result(job_id='slggen_cached')
+        ) as generate, patch('checkin.views.open_avatar_stream') as open_stream:
+            first_ticket = self.create_ticket()
+            first = self.staff_reply(first_ticket['id'])
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json()['avatar']['status'], 'ready')
+            self.assertEqual(generate.call_count, 1)
+            download.assert_called_once_with(self.live_avatar_result()['url'])
+
+            first_video_url = f'/api/queue/{first_ticket["id"]}/avatar/'
+            first_stream = self.client.get(
+                first_video_url,
+                HTTP_X_PATIENT_TOKEN=first_ticket['patient_token'],
+            )
+            self.assertEqual(first_stream.status_code, 200)
+            self.assertEqual(b''.join(first_stream.streaming_content), video)
+            self.assertEqual(first_stream['Content-Type'], 'video/mp4')
+            self.assertEqual(first_stream['Cache-Control'], 'private, no-store')
+            self.assertEqual(first_stream['X-Content-Type-Options'], 'nosniff')
+            open_stream.assert_not_called()
+
+            second_ticket = self.create_ticket()
+            second = self.staff_reply(second_ticket['id'])
+            self.assertEqual(second.status_code, 200)
+            self.assertEqual(second.json()['avatar']['status'], 'ready')
+            self.assertEqual(second.json()['avatar']['caption'], self.REPLY)
+            self.assertEqual(generate.call_count, 1)
+            self.assertEqual(download.call_count, 1)
+            self.assertEqual(CachedAvatarReply.objects.count(), 1)
+            stored_entry = CachedAvatarReply.objects.get(key=avatar_cache_key(self.REPLY))
+            self.assertEqual(bytes(stored_entry.video), video)
+            self.assertEqual(stored_entry.video_size, len(video))
+
+            second_stream = self.client.get(
+                f'/api/queue/{second_ticket["id"]}/avatar/',
+                HTTP_X_PATIENT_TOKEN=second_ticket['patient_token'],
+            )
+            self.assertEqual(second_stream.status_code, 200)
+            self.assertEqual(b''.join(second_stream.streaming_content), video)
+            open_stream.assert_not_called()
+
+    @patch.dict(os.environ, {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'})
+    def test_cached_avatar_supports_range_requests(self):
+        video = b'\x00\x00\x00\x18ftypisom' + bytes(range(16))
+        with patch(
+            'checkin.avatar_cache.download_avatar_video',
+            return_value=CachedAvatarVideo(data=video, mime_type='video/mp4'),
+        ), patch('checkin.views.generate_avatar', return_value=self.live_avatar_result()):
+            ticket = self.create_ticket()
+            self.assertEqual(self.staff_reply(ticket['id']).status_code, 200)
+            url = f'/api/queue/{ticket["id"]}/avatar/'
+            partial = self.client.get(
+                url,
+                HTTP_X_PATIENT_TOKEN=ticket['patient_token'],
+                HTTP_RANGE='bytes=4-7',
+            )
+            self.assertEqual(partial.status_code, 206)
+            self.assertEqual(b''.join(partial.streaming_content), video[4:8])
+            self.assertEqual(partial['Content-Range'], f'bytes 4-7/{len(video)}')
+            self.assertEqual(partial['Content-Length'], '4')
+            suffix = self.client.get(
+                url,
+                HTTP_X_PATIENT_TOKEN=ticket['patient_token'],
+                HTTP_RANGE='bytes=-4',
+            )
+            self.assertEqual(suffix.status_code, 206)
+            self.assertEqual(b''.join(suffix.streaming_content), video[-4:])
+            invalid = self.client.get(
+                url,
+                HTTP_X_PATIENT_TOKEN=ticket['patient_token'],
+                HTTP_RANGE=f'bytes={len(video)}-',
+            )
+            self.assertEqual(invalid.status_code, 416)
+            self.assertEqual(invalid['Content-Range'], f'bytes */{len(video)}')
+
+    @patch.dict(os.environ, {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'})
+    def test_fixed_reply_cache_reuses_metadata_when_video_download_fails(self):
+        with patch('checkin.views.generate_avatar', return_value=self.live_avatar_result()) as generate:
+            first_ticket = self.create_ticket()
+            self.assertEqual(self.staff_reply(first_ticket['id']).status_code, 200)
+            second_ticket = self.create_ticket()
+            second = self.staff_reply(second_ticket['id'])
+            self.assertEqual(second.status_code, 200)
+            self.assertEqual(second.json()['avatar']['status'], 'ready')
+            self.assertEqual(generate.call_count, 1)
+            entry = CachedAvatarReply.objects.get(key=avatar_cache_key(self.REPLY))
+            self.assertEqual(entry.video_size, 0)
+            self.assertIsNone(entry.video)
+
+            upstream = FakeUpstream(b'proxied-video', headers={'Content-Type': 'video/mp4'})
+            with patch('checkin.views.open_avatar_stream', return_value=upstream) as open_stream:
+                streamed = self.client.get(
+                    f'/api/queue/{second_ticket["id"]}/avatar/',
+                    HTTP_X_PATIENT_TOKEN=second_ticket['patient_token'],
+                )
+                self.assertEqual(streamed.status_code, 200)
+                self.assertEqual(b''.join(streamed.streaming_content), b'proxied-video')
+            open_stream.assert_called_once_with(entry.url, None)
+
+    @patch.dict(
+        os.environ,
+        {
+            'AVATAR_MODE': 'live',
+            'SIGN_SPEAK_API_KEY': 'test-key',
+            'SIGN_SPEAK_AVATAR_ID': 'default-female',
+        },
+    )
+    def test_changed_avatar_configuration_does_not_reuse_cached_video(self):
+        with patch('checkin.views.generate_avatar', return_value=self.live_avatar_result()) as generate:
+            first_ticket = self.create_ticket()
+            self.assertEqual(self.staff_reply(first_ticket['id']).status_code, 200)
+            self.assertEqual(generate.call_count, 1)
+            with patch.dict(os.environ, {'SIGN_SPEAK_AVATAR_ID': 'default-male'}):
+                second_ticket = self.create_ticket()
+                self.assertEqual(
+                    self.staff_reply(second_ticket['id']).status_code, 200
+                )
+            self.assertEqual(generate.call_count, 2)
+            self.assertEqual(CachedAvatarReply.objects.count(), 2)
+
+    @patch.dict(os.environ, {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'})
     def test_avatar_retries_after_failure_and_skips_unchanged_ready_reply(self):
         ticket = self.create_ticket()
         reply_url = f'/api/queue/{ticket["id"]}/'
@@ -1131,6 +1391,7 @@ class ConfigAndCommandTests(ApiTestBase):
         self.assertFalse(data['avatar_ready'])
         self.assertEqual(data['max_video_mb'], 30)
         self.assertEqual(data['max_recording_seconds'], 15)
+        self.assertEqual(data['max_youtube_seconds'], 60)
         self.assertNotIn('SIGN_SPEAK', response.content.decode())
 
     @patch.dict(
@@ -1204,6 +1465,158 @@ class ConfigAndCommandTests(ApiTestBase):
         self.assertIn('"segments": 1', output)
         self.assertNotIn('test-secret-key', output)
         self.assertNotIn('signature=secret', output)
+
+
+class StageWorkflowTests(ApiTestBase):
+    def create_ticket(self, confirmed=False):
+        if confirmed:
+            response = self.create_confirmed_ticket()
+        else:
+            response = self.client.post(
+                '/api/queue/',
+                {'code': 'SYN-STAGE', 'confirmed': False, 'consent': True},
+                content_type='application/json',
+            )
+        self.assertEqual(response.status_code, 201)
+        return response.json()
+
+    def staff_client(self):
+        client = APIClient()
+        self.assertEqual(self.login_staff(client).status_code, 200)
+        return client
+
+    def test_created_tickets_have_initial_stage(self):
+        direct = self.create_ticket(confirmed=False)
+        self.assertEqual(direct['stage'], 'interpreter_requested')
+        self.assertIsNotNone(direct['stage_updated_at'])
+        confirmed = self.create_ticket(confirmed=True)
+        self.assertEqual(confirmed['stage'], 'awaiting')
+        self.assertIsNotNone(confirmed['stage_updated_at'])
+
+    def test_staff_stage_update_does_not_create_message_or_avatar(self):
+        ticket = self.create_ticket(confirmed=True)
+        staff = self.staff_client()
+        url = '/api/queue/' + ticket['id'] + '/'
+
+        denied = self.client.patch(url, {'stage': 'in_review'}, content_type='application/json')
+        self.assertEqual(denied.status_code, 403)
+        patient_view = self.client.get(url, HTTP_X_PATIENT_TOKEN=ticket['patient_token'])
+        self.assertEqual(patient_view.json()['stage'], 'awaiting')
+
+        with patch('checkin.views.generate_avatar') as provider_avatar:
+            updated = staff.patch(url, {'stage': 'in_review'}, content_type='application/json')
+        self.assertEqual(updated.status_code, 200)
+        provider_avatar.assert_not_called()
+        self.assertEqual(updated.json()['stage'], 'in_review')
+        self.assertEqual(updated.json()['messages'], [])
+        self.assertEqual(updated.json()['reply'], 'Your request has reached reception.')
+        self.assertEqual(TicketMessage.objects.count(), 0)
+
+        patient_view = self.client.get(url, HTTP_X_PATIENT_TOKEN=ticket['patient_token']).json()
+        self.assertEqual(patient_view['stage'], 'in_review')
+        queue = staff.get('/api/queue/').json()
+        self.assertEqual(queue[0]['stage'], 'in_review')
+
+    def test_stage_validation_and_transitions(self):
+        ticket = self.create_ticket(confirmed=True)
+        staff = self.staff_client()
+        url = '/api/queue/' + ticket['id'] + '/'
+
+        self.assertEqual(
+            staff.patch(url, {}, content_type='application/json').status_code, 400
+        )
+        self.assertEqual(
+            staff.patch(url, {'stage': 'made_up'}, content_type='application/json').status_code,
+            400,
+        )
+        jumped = staff.patch(
+            url, {'stage': 'interpreter_connected'}, content_type='application/json'
+        )
+        self.assertEqual(jumped.status_code, 400)
+
+        noop = staff.patch(url, {'stage': 'awaiting'}, content_type='application/json')
+        self.assertEqual(noop.status_code, 200)
+        self.assertEqual(noop.json()['stage'], 'awaiting')
+
+        completed = staff.patch(url, {'stage': 'completed'}, content_type='application/json')
+        self.assertEqual(completed.status_code, 200)
+        self.assertEqual(completed.json()['stage'], 'completed')
+        reopened = staff.patch(url, {'stage': 'in_review'}, content_type='application/json')
+        self.assertEqual(reopened.status_code, 200)
+        self.assertEqual(reopened.json()['stage'], 'in_review')
+        self.assertEqual(Intake.objects.get(pk=ticket['id']).stage, 'in_review')
+
+    def test_interpreter_stage_flow_and_reply_preserves_stage(self):
+        ticket = self.create_ticket(confirmed=False)
+        self.assertEqual(ticket['stage'], 'interpreter_requested')
+        staff = self.staff_client()
+        url = '/api/queue/' + ticket['id'] + '/'
+
+        replied = staff.patch(
+            url,
+            {'reply': 'We are arranging an ASL interpreter.'},
+            content_type='application/json',
+        )
+        self.assertEqual(replied.status_code, 200)
+        self.assertEqual(replied.json()['status'], 'Staff responded')
+        self.assertEqual(replied.json()['stage'], 'interpreter_requested')
+
+        arranged = staff.patch(
+            url, {'stage': 'interpreter_arranged'}, content_type='application/json'
+        )
+        self.assertEqual(arranged.status_code, 200)
+        self.assertEqual(arranged.json()['stage'], 'interpreter_arranged')
+        connected = staff.patch(
+            url, {'stage': 'interpreter_connected'}, content_type='application/json'
+        )
+        self.assertEqual(connected.json()['stage'], 'interpreter_connected')
+
+        seen = self.client.get(url, HTTP_X_PATIENT_TOKEN=ticket['patient_token']).json()
+        self.assertEqual(seen['stage'], 'interpreter_connected')
+
+        completed = staff.patch(url, {'stage': 'completed'}, content_type='application/json')
+        self.assertEqual(completed.json()['stage'], 'completed')
+
+    def test_reply_advances_awaiting_to_in_review(self):
+        ticket = self.create_ticket(confirmed=True)
+        staff = self.staff_client()
+        url = '/api/queue/' + ticket['id'] + '/'
+        replied = staff.patch(
+            url, {'reply': 'Please come to reception.'}, content_type='application/json'
+        )
+        self.assertEqual(replied.status_code, 200)
+        self.assertEqual(replied.json()['status'], 'Staff responded')
+        self.assertEqual(replied.json()['stage'], 'in_review')
+
+    def test_escalation_and_completed_reopen_by_patient(self):
+        ticket = self.create_ticket(confirmed=True)
+        token = ticket['patient_token']
+        url = '/api/queue/' + ticket['id'] + '/'
+        messages_url = url + 'messages/'
+        staff = self.staff_client()
+
+        completed = staff.patch(url, {'stage': 'completed'}, content_type='application/json')
+        self.assertEqual(completed.json()['stage'], 'completed')
+        typed = self.client.post(
+            messages_url,
+            {'source': 'typed', 'text': 'One more thing'},
+            content_type='application/json',
+            HTTP_X_PATIENT_TOKEN=token,
+        )
+        self.assertEqual(typed.status_code, 201)
+        self.assertEqual(typed.json()['stage'], 'in_review')
+        self.assertEqual(typed.json()['status'], 'Patient replied')
+
+        staff.patch(url, {'stage': 'completed'}, content_type='application/json')
+        escalation = self.client.post(
+            messages_url,
+            {'source': 'escalation'},
+            content_type='application/json',
+            HTTP_X_PATIENT_TOKEN=token,
+        )
+        self.assertEqual(escalation.status_code, 201)
+        self.assertEqual(escalation.json()['stage'], 'interpreter_requested')
+        self.assertEqual(escalation.json()['status'], 'Human interpreter requested')
 
 
 class FakeResponse:
@@ -1573,3 +1986,367 @@ class SignSpeakAdapterTests(SimpleTestCase):
             stream=True,
             timeout=(10, 30),
         )
+
+
+class YouTubeUrlParsingTests(SimpleTestCase):
+    def test_accepts_common_youtube_url_forms(self):
+        cases = [
+            'https://www.youtube.com/watch?v=jxPnYif7AF8',
+            'https://youtube.com/watch?v=jxPnYif7AF8&t=3s',
+            'https://m.youtube.com/watch?v=jxPnYif7AF8',
+            'https://music.youtube.com/watch?v=jxPnYif7AF8',
+            'https://youtu.be/jxPnYif7AF8?si=abc',
+            'https://www.youtube.com/shorts/jxPnYif7AF8',
+            'https://www.youtube.com/embed/jxPnYif7AF8',
+            'https://www.youtube.com/live/jxPnYif7AF8',
+            'https://www.youtube-nocookie.com/embed/jxPnYif7AF8',
+            '  https://www.youtube.com/watch?v=jxPnYif7AF8  ',
+            'http://www.youtube.com/watch?v=jxPnYif7AF8',
+        ]
+        for raw in cases:
+            with self.subTest(raw=raw):
+                ref = parse_youtube_url(raw)
+                self.assertEqual(ref.video_id, 'jxPnYif7AF8')
+                self.assertEqual(
+                    ref.canonical_url, 'https://www.youtube.com/watch?v=jxPnYif7AF8'
+                )
+
+    def test_rejects_non_youtube_and_malformed_urls(self):
+        cases = [
+            'https://example.com/watch?v=jxPnYif7AF8',
+            'https://www.youtube.com.evil.example/watch?v=jxPnYif7AF8',
+            'https://youtube.com@evil.example/watch?v=jxPnYif7AF8',
+            'javascript:alert(1)',
+            'file:///etc/passwd',
+            'ftp://www.youtube.com/watch?v=jxPnYif7AF8',
+            'https://www.youtube.com/watch?v=short',
+            'https://www.youtube.com/playlist?list=PL123',
+            'https://youtu.be/',
+            'https://www.youtube.com:8443/watch?v=jxPnYif7AF8',
+            '',
+            None,
+        ]
+        for raw in cases:
+            with self.subTest(raw=raw):
+                with self.assertRaises(YouTubeImportError) as ctx:
+                    parse_youtube_url(raw)
+                self.assertEqual(ctx.exception.status, 400)
+                self.assertEqual(ctx.exception.code, 'invalid_url')
+
+
+class FakePytubeExceptions:
+    class VideoUnavailable(Exception):
+        pass
+
+
+class FakeStream:
+    def __init__(
+        self,
+        data,
+        *,
+        kind='video',
+        height=360,
+        is_adaptive=True,
+        abr=None,
+        bitrate=800000,
+        is_live=False,
+        reported_size=None,
+        fail_downloads=0,
+    ):
+        self.data = data
+        self.type = kind
+        self.height = height
+        self.is_adaptive = is_adaptive
+        self.abr = abr
+        self.bitrate = bitrate
+        self.is_live = is_live
+        self.mime_type = 'video/mp4' if kind == 'video' else 'audio/mp4'
+        self.filesize = len(data) if reported_size is None else reported_size
+        self.filesize_approx = self.filesize
+        self.progress_callback = None
+        self.fail_downloads = fail_downloads
+
+    def download(self, output_path=None, filename=None, **_kwargs):
+        path = os.path.join(output_path, filename)
+        if self.fail_downloads > 0:
+            self.fail_downloads -= 1
+            raise OSError('transient stream failure')
+        self.progress_callback(self, self.data, 0)
+        with open(path, 'wb') as handle:
+            handle.write(self.data)
+        return path
+
+
+class FakeStreams:
+    def __init__(self, items):
+        self.items = items
+
+    def filter(self, file_extension=None):
+        if file_extension is None:
+            return list(self.items)
+        return list(self.items)
+
+
+def fake_pytubefix(video_streams=(), audio_streams=(), *, title='Synthetic video', length=6.0, error=None):
+    class FakeYouTube:
+        def __init__(self, url, on_progress_callback=None):
+            if error is not None:
+                raise error
+            self.title = title
+            self.length = length
+            for stream in (*video_streams, *audio_streams):
+                stream.progress_callback = on_progress_callback
+            self.streams = FakeStreams([*video_streams, *audio_streams])
+
+    return FakeYouTube, FakePytubeExceptions
+
+
+class YouTubeImportTests(ApiTestBase):
+    URL = 'https://www.youtube.com/watch?v=jxPnYif7AF8'
+
+    def fake_download(self, data=None):
+        data = data if data is not None else mp4_bytes()
+        calls = {}
+
+        def download(url, *, directory, max_bytes, max_seconds):
+            calls['url'] = url
+            calls['directory'] = directory
+            calls['max_bytes'] = max_bytes
+            calls['max_seconds'] = max_seconds
+            path = os.path.join(directory, 'video.mp4')
+            with open(path, 'wb') as handle:
+                handle.write(data)
+            return YouTubeVideo(
+                path=path,
+                filename='youtube-jxPnYif7AF8.mp4',
+                content_type='video/mp4',
+                size=len(data),
+                duration=6.0,
+                title='Synthetic title',
+                has_audio=False,
+            )
+
+        return download, calls
+
+    def test_import_streams_video_and_removes_temporary_directory(self):
+        download, calls = self.fake_download()
+        with patch('checkin.views.download_youtube_video', side_effect=download):
+            response = self.client.post(
+                '/api/video/youtube/', {'url': self.URL}, content_type='application/json'
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'video/mp4')
+        self.assertEqual(
+            response['Content-Disposition'], 'attachment; filename="youtube-jxPnYif7AF8.mp4"'
+        )
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(b''.join(response.streaming_content), mp4_bytes())
+        self.assertEqual(calls['url'], self.URL)
+        self.assertEqual(calls['max_seconds'], settings.YOUTUBE_MAX_SECONDS)
+        self.assertTrue(calls['directory'].startswith(tempfile.gettempdir()))
+        self.assertFalse(os.path.exists(calls['directory']))
+        self.assertEqual(Intake.objects.count(), 0)
+        self.assertEqual(Recognition.objects.count(), 0)
+
+    def test_import_requires_url_and_cleans_up_on_errors(self):
+        empty = self.client.post('/api/video/youtube/', {}, content_type='application/json')
+        self.assertEqual(empty.status_code, 400)
+        blank = self.client.post(
+            '/api/video/youtube/', {'url': '   '}, content_type='application/json'
+        )
+        self.assertEqual(blank.status_code, 400)
+
+        with patch(
+            'checkin.views.download_youtube_video',
+            side_effect=YouTubeImportError('Only YouTube links are supported.', code='invalid_url'),
+        ):
+            invalid = self.client.post(
+                '/api/video/youtube/',
+                {'url': 'https://example.com/video'},
+                content_type='application/json',
+            )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn('Only YouTube links', invalid.json()['error'])
+
+        with patch(
+            'checkin.views.download_youtube_video',
+            side_effect=YouTubeImportError(
+                'That YouTube video is 90 seconds long. The limit is 60 seconds.',
+                code='too_long',
+            ),
+        ):
+            too_long = self.client.post(
+                '/api/video/youtube/', {'url': self.URL}, content_type='application/json'
+            )
+        self.assertEqual(too_long.status_code, 400)
+        self.assertIn('90 seconds', too_long.json()['error'])
+
+        directories = []
+
+        def failing(url, *, directory, **_kwargs):
+            directories.append(directory)
+            raise RuntimeError('upstream secret detail')
+
+        with patch('checkin.views.download_youtube_video', side_effect=failing):
+            failed = self.client.post(
+                '/api/video/youtube/', {'url': self.URL}, content_type='application/json'
+            )
+        self.assertEqual(failed.status_code, 502)
+        self.assertNotIn('upstream secret detail', failed.content.decode())
+        self.assertEqual(len(directories), 1)
+        self.assertFalse(os.path.exists(directories[0]))
+        self.assertEqual(Recognition.objects.count(), 0)
+
+    def test_import_rejects_download_that_is_not_a_video(self):
+        download, calls = self.fake_download(data=b'<html>not a video</html>')
+        with patch('checkin.views.download_youtube_video', side_effect=download):
+            response = self.client.post(
+                '/api/video/youtube/', {'url': self.URL}, content_type='application/json'
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('not a supported MP4', response.json()['error'])
+        self.assertFalse(os.path.exists(calls['directory']))
+
+    def test_import_is_throttled(self):
+        download, _calls = self.fake_download()
+        with patch('checkin.views.download_youtube_video', side_effect=download):
+            responses = []
+            for _ in range(11):
+                response = self.client.post(
+                    '/api/video/youtube/', {'url': self.URL}, content_type='application/json'
+                )
+                if response.status_code == 200:
+                    b''.join(response.streaming_content)
+                responses.append(response)
+        self.assertEqual([item.status_code for item in responses[:10]], [200] * 10)
+        self.assertEqual(responses[10].status_code, 429)
+        self.assertIn('Retry-After', responses[10])
+
+
+class YouTubeDownloadTests(SimpleTestCase):
+    URL = 'https://www.youtube.com/watch?v=jxPnYif7AF8'
+
+    def _download(self, fake, directory, *, max_bytes=1024, max_seconds=60):
+        with patch('checkin.youtube._import_pytubefix', return_value=fake):
+            return download_youtube_video(
+                self.URL,
+                directory=directory,
+                max_bytes=max_bytes,
+                max_seconds=max_seconds,
+            )
+
+    def test_downloads_adaptive_video_without_audio_when_ffmpeg_is_missing(self):
+        video = FakeStream(mp4_bytes(), height=360)
+        fake = fake_pytubefix(video_streams=[video])
+        with tempfile.TemporaryDirectory() as directory, patch(
+            'checkin.youtube.shutil.which', return_value=None
+        ):
+            result = self._download(fake, directory)
+            self.assertEqual(result.filename, 'youtube-jxPnYif7AF8.mp4')
+            self.assertEqual(result.content_type, 'video/mp4')
+            self.assertEqual(result.size, len(mp4_bytes()))
+            self.assertEqual(result.duration, 6.0)
+            self.assertFalse(result.has_audio)
+            with open(result.path, 'rb') as handle:
+                self.assertEqual(handle.read(), mp4_bytes())
+            self.assertEqual(sorted(os.listdir(directory)), ['video.mp4'])
+
+    def test_merges_audio_when_ffmpeg_is_available(self):
+        video = FakeStream(mp4_bytes(), height=360)
+        audio = FakeStream(b'audio-bytes', kind='audio', abr=48)
+        fake = fake_pytubefix(video_streams=[video], audio_streams=[audio])
+
+        def fake_run(command, **kwargs):
+            self.assertEqual(command[0], '/usr/bin/ffmpeg')
+            self.assertIn('-c', command)
+            with open(command[-1], 'wb') as handle:
+                handle.write(mp4_bytes() + b'-merged')
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            'checkin.youtube.shutil.which', return_value='/usr/bin/ffmpeg'
+        ), patch('checkin.youtube.subprocess.run', side_effect=fake_run) as run:
+            result = self._download(fake, directory, max_bytes=200)
+            run.assert_called_once()
+            self.assertTrue(result.has_audio)
+            self.assertEqual(os.path.basename(result.path), 'merged.mp4')
+            self.assertEqual(sorted(os.listdir(directory)), ['merged.mp4'])
+            with open(result.path, 'rb') as handle:
+                self.assertEqual(handle.read(), mp4_bytes() + b'-merged')
+
+    def test_rejects_videos_over_duration_and_size_limits(self):
+        video = FakeStream(mp4_bytes(), height=360)
+        fake = fake_pytubefix(video_streams=[video], length=90.0)
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(YouTubeImportError) as ctx:
+                self._download(fake, directory, max_seconds=60)
+        self.assertEqual(ctx.exception.code, 'too_long')
+        self.assertIn('90 seconds', str(ctx.exception))
+
+        too_big = FakeStream(mp4_bytes(), height=360, reported_size=500)
+        fake = fake_pytubefix(video_streams=[too_big])
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(YouTubeImportError) as ctx:
+                self._download(fake, directory, max_bytes=100)
+        self.assertEqual(ctx.exception.code, 'too_large')
+
+        mid_download_big = FakeStream(b'x' * 200, height=360, reported_size=50)
+        fake = fake_pytubefix(video_streams=[mid_download_big])
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(YouTubeImportError) as ctx:
+                self._download(fake, directory, max_bytes=100)
+        self.assertEqual(ctx.exception.code, 'too_large')
+
+    def test_metadata_network_error_retries_once(self):
+        video = FakeStream(mp4_bytes(), height=360)
+        FakeYouTube, exceptions = fake_pytubefix(video_streams=[video])
+        attempts = {'count': 0}
+
+        def flaky_youtube(url, on_progress_callback=None):
+            attempts['count'] += 1
+            if attempts['count'] == 1:
+                raise OSError('transient network error')
+            return FakeYouTube(url, on_progress_callback=on_progress_callback)
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            'checkin.youtube._import_pytubefix', return_value=(flaky_youtube, exceptions)
+        ), patch('checkin.youtube.time.sleep') as sleep:
+            result = download_youtube_video(
+                self.URL, directory=directory, max_bytes=1024, max_seconds=60
+            )
+            self.assertEqual(result.size, len(mp4_bytes()))
+        self.assertEqual(attempts['count'], 2)
+        sleep.assert_called_once_with(0.5)
+
+    def test_stream_download_retries_once(self):
+        video = FakeStream(mp4_bytes(), height=360, fail_downloads=1)
+        fake = fake_pytubefix(video_streams=[video])
+        with tempfile.TemporaryDirectory() as directory, patch(
+            'checkin.youtube.shutil.which', return_value=None
+        ), patch('checkin.youtube.time.sleep') as sleep:
+            result = self._download(fake, directory)
+            self.assertEqual(result.size, len(mp4_bytes()))
+            self.assertFalse(video.fail_downloads)
+        sleep.assert_called_once_with(0.5)
+
+    def test_rejects_unavailable_live_and_oversized_height_videos(self):
+        fake = fake_pytubefix(error=FakePytubeExceptions.VideoUnavailable('gone'))
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(YouTubeImportError) as ctx:
+                self._download(fake, directory)
+        self.assertEqual(ctx.exception.code, 'unavailable')
+        self.assertIn('isn’t available', str(ctx.exception))
+
+        live = FakeStream(mp4_bytes(), is_live=True)
+        fake = fake_pytubefix(video_streams=[live])
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(YouTubeImportError) as ctx:
+                self._download(fake, directory)
+        self.assertEqual(ctx.exception.code, 'live')
+
+        tall = FakeStream(mp4_bytes(), height=1080)
+        fake = fake_pytubefix(video_streams=[tall])
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(YouTubeImportError) as ctx:
+                self._download(fake, directory)
+        self.assertEqual(ctx.exception.code, 'unsupported')

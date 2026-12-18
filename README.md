@@ -19,7 +19,7 @@ Default local `.env.example` values:
 - `RECOGNITION_MODE=mock`, `AVATAR_MODE=mock`
 - `SIGN_SPEAK_MODEL=slr.4.md`, `SIGN_SPEAK_AVATAR_MODEL=slg.3.md`, `SIGN_SPEAK_AVATAR_ID=default-female`
 - `STAFF_USERNAME=reception` / `STAFF_PASSWORD=local-demo-reception` (seeded at backend start by `ensure_demo_staff`)
-- `RETENTION_DAYS=7`, `PATIENT_SESSION_HOURS=24`
+- `RETENTION_DAYS=7`, `PATIENT_SESSION_HOURS=24`, `YOUTUBE_MAX_SECONDS=60`
 - `RECOGNITION_MODE=live` requires `SIGN_SPEAK_API_KEY` and `SIGN_SPEAK_MODEL`
 - `AVATAR_MODE=live` requires `SIGN_SPEAK_API_KEY`; recognition and avatar modes are independent
 
@@ -28,17 +28,17 @@ No API secret is sent to the browser. The `.env` file is ignored by git and Dock
 ### Patient kiosk (mock mode)
 
 1. Agree to the synthetic-demo consent notice; enter an optional appointment code.
-2. Record up to 15 seconds with the camera, or upload an MP4/WebM/MOV under 30 MB.
+2. Record up to 15 seconds with the camera, upload an MP4/WebM/MOV under 30 MB, or paste a public YouTube link (downloaded temporarily, up to 60 seconds by default, then deleted server-side).
 3. Preview and play back the recording, optionally choose a mock scenario (appointment, changed referral, uncertain), and run the mock translation.
 4. Review/correct the text and confirm, or choose **Request a human ASL interpreter directly** at any point.
 5. The uncertain scenario disables confirmation and requires retry or direct human escalation. Recognition failures also keep direct escalation available.
 6. After sending, the patient session sees staff replies (polls every 2.5 seconds), can reply with typed text or an ASL reply video (record/upload, translate, review and confirm), can request a human ASL interpreter again from the sent screen, and can submit feedback. Mock feedback is local only.
 7. In live avatar mode, a staff reply also appears as a signing-avatar video with the text reply kept below as the fallback. In mock mode or if avatar generation fails, the patient still sees the text reply.
-8. Patient replies appear in the conversation history for both the patient and reception. They are stored as ticket messages and are not sent to the avatar service; only the fixed staff reply list is signed.
+8. Patient replies appear in the conversation history for both the patient and reception. They are stored as ticket messages and are not sent to the avatar service; staff updates (fixed or custom) can be signed in live avatar mode.
 
 ### Reception workflow
 
-Open **Reception** and sign in with the seeded staff account. Staff can view requests, confirmed text or "no AI translation shared", conversation history (typed patient replies, translated ASL replies and human-interpreter requests), patient feedback, the ASL avatar status, and send one of the fixed replies. Sending a reply in live avatar mode generates the signing-avatar video synchronously before the update returns (usually a few seconds); the fixed reply list is the only text sent to the avatar service. Signing out ends the staff session. The queue, reply, and avatar endpoints are not accessible without a staff session or the matching patient token.
+Open **Reception** and sign in with the seeded staff account. Staff can view requests, confirmed text or "no AI translation shared", conversation history (typed patient replies, translated ASL replies and human-interpreter requests), patient feedback, the ASL avatar status, and send a fixed reply or a custom text message. In live avatar mode, sending either a fixed reply or a custom message creates a signing-avatar video synchronously before the update returns (usually a few seconds). Fixed replies reuse a saved signing-avatar video when that reply was generated before; custom messages are signed on demand for that request and are not added to the shared fixed-reply cache. Signing out ends the staff session. The queue, reply, and avatar endpoints are not accessible without a staff session or the matching patient token.
 
 ## Security and privacy controls in this MVP
 
@@ -48,8 +48,9 @@ Open **Reception** and sign in with the seeded staff account. Staff can view req
 - **Authorization:** Staff queue listing, replies, patient detail, and feedback check roles/tokens server-side. Patient tokens cannot edit staff replies. Patient replies (`POST /api/queue/<id>/messages/`) require the ticket's patient token and valid unexpired session; staff sessions alone cannot post as the patient. Avatar video requests require either a staff session or the ticket's patient token.
 - **Patient replies:** Typed replies and direct human-interpreter requests are stored as ticket messages. ASL replies require a valid single-use recognition token (or mock recognition), reject uncertain results, and store the patient-confirmed text. Patient replies are capped at 2000 characters and throttled per IP. They are never sent to the avatar generation service.
 - **Avatar video delivery:** Sign-Speak returns a short-lived presigned URL, which is stored server-side only and never exposed to the browser. The backend proxies bytes through `/api/queue/<id>/avatar/`, refreshes the provider URL when it is near expiry or rejected, retries one transient upstream network failure, and the browser loads the authorized response into a local blob URL. Provider job/file IDs and error details are not exposed.
-- **Upload checks and throttling:** 30 MB limit, allowed video MIME types, lightweight MP4/QuickTime/WebM container signature check, and per-IP DRF throttles for recognition, ticket creation, patient messages, feedback and login. Raw input videos are not persisted by this app; they are streamed to the provider only in live mode. Generated avatar videos are not downloaded or persisted by this app; only server-side metadata and a short-lived URL are stored.
-- **Retention:** `python manage.py purge_expired` deletes local ticket rows older than `RETENTION_DAYS` and stale unused recognition records. It does not delete provider-side resources; cleanup of generated avatar outputs at Sign-Speak is a separate provider operation. Run it on a schedule before any longer-lived deployment.
+- **Upload checks and throttling:** 30 MB limit, allowed video MIME types, lightweight MP4/QuickTime/WebM container signature check, and per-IP DRF throttles for recognition, ticket creation, patient messages, feedback, login and YouTube import (`YOUTUBE_DOWNLOAD_RATE`, default `10/min`). Raw input videos are not persisted by this app; they are streamed to the provider only in live mode. Generated avatar videos for the fixed staff reply list are cached server-side in the database keyed by the normalized reply and configured avatar model/id, so repeat fixed replies are served without regeneration; custom staff messages are sent to the avatar provider in live mode but are not stored in that shared cache. Provider job/file IDs and presigned URLs remain server-side.
+- **YouTube links:** `POST /api/video/youtube/` accepts only allow-listed YouTube hosts/URLs (no arbitrary URLs), downloads a public video up to `YOUTUBE_MAX_SECONDS` (default 60) and the 30 MB limit into a fresh temporary directory, streams it back for the normal preview/recognize flow, and deletes the temporary copy once the response ends. The download is throttled. Live streams, longer videos and larger downloads are rejected. In Docker, ffmpeg muxes the audio track; without ffmpeg, the video-only MP4 is used. Nothing from the downloaded video is kept after the request.
+- **Retention:** `python manage.py purge_expired` deletes local ticket rows older than `RETENTION_DAYS` and stale unused recognition records. Cached fixed-reply avatar videos are derived only from the fixed synthetic reply strings and stay in `CachedAvatarReply` until removed or the cache is cleared. It does not delete provider-side resources; cleanup of generated avatar outputs at Sign-Speak is a separate provider operation. Run it on a schedule before any longer-lived deployment.
 - **Local-demo boundaries:** This still is not a production deployment. Use HTTPS and `DJANGO_SECURE_COOKIES=1`, rotate secrets, review consent/retention policy, add audit logging without video or patient data, and move polling to background jobs before any public deployment.
 
 ## Live Sign-Speak mode
@@ -125,10 +126,10 @@ The command prints only provider-returned values (text, segment count, actual co
 
 ### Avatar reply behavior
 
-- Live avatar mode (`AVATAR_MODE=live`): sending a staff reply generates an ASL video from the fixed reply text via `POST /v1/sign/generations`. On success the patient sees the signer video plus the text reply; if generation fails or times out, the reply is still saved and the patient sees the text fallback with an "avatar unavailable" note.
+- Live avatar mode (`AVATAR_MODE=live`): sending a fixed staff reply uses a cached signing-avatar video for that reply when one exists, so later tickets load immediately without calling Sign-Speak again. A first-time fixed reply generates an ASL video via `POST /v1/sign/generations`, downloads and saves the small MP4 once into `CachedAvatarReply` (keyed by normalized reply text plus the configured avatar model/id), and serves later loads directly from that stored copy. If saving the video bytes fails, the existing server-side provider proxy remains as fallback. If generation fails or times out, the reply is still saved and the patient sees the text fallback with an "avatar unavailable" note. Custom staff messages are also sent to `POST /v1/sign/generations` and shown with a signed video, but are generated per request and are not stored in the shared fixed-reply cache.
 - Mock avatar mode (`AVATAR_MODE=mock`, default): no provider call is made. The staff reply is saved as text only and no avatar video is fabricated.
 - The patient avatar video is fetched with `X-Patient-Token` and rendered from a local blob URL. The provider presigned URL, file ID, job ID and raw provider error are kept server-side.
-- Only the fixed staff reply strings are signed. Do not add free-text patient information to avatar replies without reviewing privacy and consent.
+- Both fixed and custom staff replies are sent to the avatar provider in live avatar mode. Use synthetic, non-sensitive wording only and review privacy and consent before adding real patient information to avatar replies.
 - Patient replies are conversation messages shown to reception; they are not converted into avatar video and do not trigger Sign-Speak calls beyond the optional ASL recognition flow.
 
 ## Tests and builds
@@ -141,7 +142,7 @@ npm install
 npm run build
 ```
 
-Backend tests (49 tests cover mock contract, upload validation, live recognition and avatar adapter HTTP contracts with fake sessions, avatar authorization/streaming/expiry refresh/failure fallback, two-way patient replies (typed, ASL single-use recognition, escalation) and authorization, confirmation, patient tokens, staff auth/CSRF, throttling, feedback, commands, retention and authorization):
+Backend tests (76 tests cover mock contract, upload validation, YouTube URL allow-listing/temporary import/size and duration limits, live recognition and avatar adapter HTTP contracts with fake sessions, avatar authorization/streaming/expiry refresh/failure fallback, fixed-reply avatar caching/keying/range serving, custom reply signing, two-way patient replies (typed, ASL single-use recognition, escalation) and authorization, confirmation, patient tokens, staff auth/CSRF, throttling, feedback, commands, retention and authorization):
 
 ```sh
 cd backend

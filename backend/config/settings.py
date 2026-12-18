@@ -57,6 +57,7 @@ REST_FRAMEWORK = {
         'feedback': os.getenv('FEEDBACK_RATE', '30/min'),
         'message': os.getenv('MESSAGE_RATE', '30/min'),
         'login': os.getenv('LOGIN_RATE', '10/min'),
+        'youtube_download': os.getenv('YOUTUBE_DOWNLOAD_RATE', '10/min'),
     },
 }
 
@@ -66,6 +67,7 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 PATIENT_SESSION_HOURS = _int_env('PATIENT_SESSION_HOURS', 24)
 RECOGNITION_TOKEN_MINUTES = _int_env('RECOGNITION_TOKEN_MINUTES', 60)
 RETENTION_DAYS = _int_env('RETENTION_DAYS', 7)
+YOUTUBE_MAX_SECONDS = max(1, _int_env('YOUTUBE_MAX_SECONDS', 60))
 
 SESSION_COOKIE_AGE = PATIENT_SESSION_HOURS * 3600
 SESSION_COOKIE_HTTPONLY = True

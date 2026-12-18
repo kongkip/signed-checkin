@@ -3,6 +3,8 @@ import hmac
 import logging
 import os
 import secrets
+import shutil
+import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
 
@@ -18,6 +20,13 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
+from .avatar_cache import (
+    avatar_cache_key,
+    cache_generated_avatar,
+    cached_avatar_bytes,
+    cached_avatar_for_key,
+    cached_avatar_for_reply,
+)
 from .models import Feedback, Intake, Recognition, TicketMessage
 from .sign_speak import (
     ALLOWED_SCENARIOS,
@@ -30,6 +39,7 @@ from .sign_speak import (
     submit_feedback,
     translate,
 )
+from .youtube import YouTubeImportError, download_youtube_video
 
 log = logging.getLogger(__name__)
 
@@ -39,8 +49,42 @@ REPLIES = [
     'Please come to reception.',
     'Interpreter availability is not yet confirmed.',
 ]
+MAX_STAFF_REPLY_CHARS = 250
 ALLOWED_VIDEO_TYPES = ('video/mp4', 'video/webm', 'video/quicktime')
 MAX_VIDEO_BYTES = 30 * 1024 * 1024
+
+# Staff-driven operational stage transitions. Patient escalations may move any
+# ticket to `interpreter_requested`; patient messages re-open completed tickets.
+STAGE_VALUES = {value for value, _label in Intake.STAGE_CHOICES}
+STAGE_TRANSITIONS = {
+    Intake.STAGE_AWAITING: {
+        Intake.STAGE_IN_REVIEW,
+        Intake.STAGE_INTERPRETER_REQUESTED,
+        Intake.STAGE_COMPLETED,
+    },
+    Intake.STAGE_IN_REVIEW: {
+        Intake.STAGE_INTERPRETER_REQUESTED,
+        Intake.STAGE_COMPLETED,
+    },
+    Intake.STAGE_INTERPRETER_REQUESTED: {
+        Intake.STAGE_INTERPRETER_ARRANGED,
+        Intake.STAGE_INTERPRETER_CONNECTED,
+        Intake.STAGE_COMPLETED,
+    },
+    Intake.STAGE_INTERPRETER_ARRANGED: {
+        Intake.STAGE_INTERPRETER_REQUESTED,
+        Intake.STAGE_INTERPRETER_CONNECTED,
+        Intake.STAGE_COMPLETED,
+    },
+    Intake.STAGE_INTERPRETER_CONNECTED: {
+        Intake.STAGE_INTERPRETER_ARRANGED,
+        Intake.STAGE_COMPLETED,
+    },
+    Intake.STAGE_COMPLETED: {
+        Intake.STAGE_IN_REVIEW,
+        Intake.STAGE_INTERPRETER_REQUESTED,
+    },
+}
 
 
 class _ScopedThrottle(SimpleRateThrottle):
@@ -66,6 +110,10 @@ class MessageThrottle(_ScopedThrottle):
 
 class LoginThrottle(_ScopedThrottle):
     scope = 'login'
+
+
+class YouTubeThrottle(_ScopedThrottle):
+    scope = 'youtube_download'
 
 
 def _throttled(throttle_class, request):
@@ -161,6 +209,17 @@ def _consume_recognition(raw_id, raw_token, now):
     return recognition, None
 
 
+def _clean_staff_reply(raw_reply):
+    if not isinstance(raw_reply, str):
+        return None, 'Invalid reply'
+    reply = raw_reply.strip()
+    if not reply:
+        return None, 'Reply required'
+    if len(reply) > MAX_STAFF_REPLY_CHARS:
+        return None, f'Message must be {MAX_STAFF_REPLY_CHARS} characters or fewer'
+    return reply, ''
+
+
 def _clean_message_text(raw_text):
     if not isinstance(raw_text, str):
         return None, 'Message text required'
@@ -246,6 +305,10 @@ def serialize_ticket(intake, patient_token=None):
         'text': intake.text,
         'confirmed': intake.confirmed,
         'status': intake.status,
+        'stage': intake.stage,
+        'stage_updated_at': (
+            intake.stage_updated_at.isoformat() if intake.stage_updated_at else None
+        ),
         'reply': intake.reply,
         'created': intake.created.isoformat(),
         'mode': mode,
@@ -278,6 +341,7 @@ def config(request):
         'avatar_ready': avatar_mode == 'live' and api_key_present,
         'max_video_mb': MAX_VIDEO_BYTES // (1024 * 1024),
         'max_recording_seconds': 15,
+        'max_youtube_seconds': settings.YOUTUBE_MAX_SECONDS,
         'retention_days': settings.RETENTION_DAYS,
         'patient_session_hours': settings.PATIENT_SESSION_HOURS,
     })
@@ -345,6 +409,72 @@ def recognize(request):
     })
 
 
+def _iter_temp_video(path, directory):
+    try:
+        with open(path, 'rb') as handle:
+            while True:
+                chunk = handle.read(64 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+@api_view(['POST'])
+def youtube_import(request):
+    """Download a public YouTube video into a temporary file and stream it back.
+
+    The browser receives a normal MP4 file, previews it, and uploads it through
+    the existing recognize flow. The temporary server copy is removed once the
+    response finishes.
+    """
+    throttled = _throttled(YouTubeThrottle, request)
+    if throttled:
+        return throttled
+    raw_url = request.data.get('url')
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return Response({'error': 'Paste a YouTube link first.'}, status=400)
+
+    directory = tempfile.mkdtemp(prefix='signed-checkin-youtube-')
+    try:
+        video = download_youtube_video(
+            raw_url.strip(),
+            directory=directory,
+            max_bytes=MAX_VIDEO_BYTES,
+            max_seconds=settings.YOUTUBE_MAX_SECONDS,
+        )
+        with open(video.path, 'rb') as handle:
+            signature_ok = _valid_video_signature(handle)
+    except YouTubeImportError as exc:
+        shutil.rmtree(directory, ignore_errors=True)
+        return Response({'error': str(exc)}, status=exc.status)
+    except Exception as exc:
+        shutil.rmtree(directory, ignore_errors=True)
+        log.warning('YouTube import failed: %s', type(exc).__name__)
+        return Response(
+            {'error': 'Could not download that YouTube video. Try again or upload a file instead.'},
+            status=502,
+        )
+
+    if not signature_ok:
+        shutil.rmtree(directory, ignore_errors=True)
+        return Response(
+            {'error': 'The downloaded YouTube video was not a supported MP4. Try a different link.'},
+            status=400,
+        )
+
+    response = StreamingHttpResponse(
+        _iter_temp_video(video.path, directory),
+        content_type=video.content_type,
+    )
+    response['Content-Length'] = str(video.size)
+    response['Content-Disposition'] = f'attachment; filename="{video.filename}"'
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
 @api_view(['GET', 'POST'])
 def queue(request):
     if request.method == 'GET':
@@ -396,11 +526,14 @@ def queue(request):
 
 def _create_intake(code, text, confirmed, recognition, now):
     raw_token = secrets.token_urlsafe(32)
+    stage = Intake.STAGE_AWAITING if confirmed else Intake.STAGE_INTERPRETER_REQUESTED
     intake = Intake.objects.create(
         code=code,
         text=text,
         confirmed=confirmed,
         recognition=recognition,
+        stage=stage,
+        stage_updated_at=now,
         patient_token_hash=_hash_secret(raw_token),
         patient_token_expires=now + timedelta(hours=settings.PATIENT_SESSION_HOURS),
     )
@@ -421,6 +554,7 @@ _AVATAR_UPDATE_FIELDS = [
     'avatar_duration_sec',
     'avatar_error',
     'avatar_generated_at',
+    'avatar_cache_key',
 ]
 
 
@@ -434,10 +568,49 @@ def _reset_avatar_video(intake):
     intake.avatar_mime_type = ''
     intake.avatar_duration_sec = None
     intake.avatar_generated_at = None
+    intake.avatar_cache_key = ''
 
 
-def _refresh_avatar_for_reply(intake, reply):
-    """Generate (live) or disable (mock) the signing-avatar video for a reply."""
+def _apply_avatar_result(intake, result):
+    expires = result.get('expires_at') or 0
+    try:
+        expires_at = datetime.fromtimestamp(int(expires), tz=dt_timezone.utc) if expires else None
+    except (ValueError, OSError, OverflowError):
+        expires_at = None
+    duration = result.get('duration_sec')
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+        duration = None
+    intake.avatar_status = Intake.AVATAR_STATUS_READY
+    intake.avatar_job_id = str(result.get('job_id') or '')[:120]
+    intake.avatar_file_id = str(result.get('file_id') or '')[:120]
+    intake.avatar_model = str(result.get('model') or '')[:120]
+    intake.avatar_id = str(result.get('avatar') or '')[:120]
+    intake.avatar_url = str(result.get('url') or '')
+    intake.avatar_url_expires_at = expires_at
+    intake.avatar_mime_type = str(result.get('mime_type') or 'video/mp4')[:80]
+    intake.avatar_duration_sec = float(duration) if duration is not None else None
+    intake.avatar_error = ''
+    intake.avatar_generated_at = timezone.now()
+    intake.avatar_cache_key = ''
+
+
+def _apply_avatar_entry(intake, entry):
+    intake.avatar_status = Intake.AVATAR_STATUS_READY
+    intake.avatar_job_id = entry.job_id
+    intake.avatar_file_id = entry.file_id
+    intake.avatar_model = entry.provider_model
+    intake.avatar_id = entry.provider_avatar
+    intake.avatar_url = entry.url
+    intake.avatar_url_expires_at = entry.url_expires_at
+    intake.avatar_mime_type = entry.mime_type or 'video/mp4'
+    intake.avatar_duration_sec = entry.duration_sec
+    intake.avatar_error = ''
+    intake.avatar_generated_at = entry.created_at
+    intake.avatar_cache_key = entry.key
+
+
+def _refresh_avatar_for_reply(intake, reply, *, cache_reply=True):
+    """Use a cached avatar video when eligible, or generate a new one."""
     intake.avatar_text = reply
     intake.avatar_error = ''
     _reset_avatar_video(intake)
@@ -445,6 +618,13 @@ def _refresh_avatar_for_reply(intake, reply):
         intake.avatar_status = Intake.AVATAR_STATUS_DISABLED
         intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
         return
+
+    if cache_reply:
+        cached = cached_avatar_for_reply(reply)
+        if cached is not None:
+            _apply_avatar_entry(intake, cached)
+            intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
+            return
 
     intake.avatar_status = Intake.AVATAR_STATUS_PENDING
     intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
@@ -475,25 +655,14 @@ def _refresh_avatar_for_reply(intake, reply):
         intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
         return
 
-    expires = result.get('expires_at') or 0
-    try:
-        expires_at = datetime.fromtimestamp(int(expires), tz=dt_timezone.utc) if expires else None
-    except (ValueError, OSError, OverflowError):
-        expires_at = None
-    duration = result.get('duration_sec')
-    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
-        duration = None
-    intake.avatar_status = Intake.AVATAR_STATUS_READY
-    intake.avatar_job_id = str(result.get('job_id') or '')[:120]
-    intake.avatar_file_id = str(result.get('file_id') or '')[:120]
-    intake.avatar_model = str(result.get('model') or '')[:120]
-    intake.avatar_id = str(result.get('avatar') or '')[:120]
-    intake.avatar_url = str(result.get('url') or '')
-    intake.avatar_url_expires_at = expires_at
-    intake.avatar_mime_type = str(result.get('mime_type') or 'video/mp4')[:80]
-    intake.avatar_duration_sec = float(duration) if duration is not None else None
-    intake.avatar_error = ''
-    intake.avatar_generated_at = timezone.now()
+    if cache_reply:
+        entry = cache_generated_avatar(reply, result)
+        if entry is not None:
+            _apply_avatar_entry(intake, entry)
+        else:
+            _apply_avatar_result(intake, result)
+    else:
+        _apply_avatar_result(intake, result)
     intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
 
 
@@ -556,6 +725,79 @@ def _open_avatar_stream_with_retry(url, range_header):
         return open_avatar_stream(url, range_header)
 
 
+def _iter_cached_video(data, start=0, end=None):
+    last = len(data) - 1 if end is None else end
+    for offset in range(start, last + 1, 64 * 1024):
+        yield data[offset:min(offset + 64 * 1024, last + 1)]
+
+
+def _parse_single_range(range_header, size):
+    if not range_header:
+        return None
+    raw = range_header.strip()
+    if not raw.lower().startswith('bytes=') or size <= 0:
+        return 'invalid'
+    spec = raw[6:].strip()
+    if ',' in spec or '-' not in spec:
+        return 'invalid'
+    start_text, end_text = (part.strip() for part in spec.split('-', 1))
+    try:
+        if not start_text:
+            if not end_text:
+                return 'invalid'
+            suffix = int(end_text)
+            if suffix <= 0:
+                return 'invalid'
+            start = max(0, size - suffix)
+            end = size - 1
+        else:
+            start = int(start_text)
+            if start < 0 or start >= size:
+                return 'invalid'
+            end = int(end_text) if end_text else size - 1
+            if end < start:
+                return 'invalid'
+            end = min(end, size - 1)
+    except ValueError:
+        return 'invalid'
+    return start, end
+
+
+def _cached_avatar_stream(request, data, content_type):
+    size = len(data)
+    if not content_type.startswith('video/'):
+        content_type = 'video/mp4'
+    parsed_range = _parse_single_range(request.headers.get('Range'), size)
+    if parsed_range == 'invalid':
+        response = JsonResponse(
+            {'error': 'Requested video range is not available.'},
+            status=416,
+        )
+        response['Content-Range'] = f'bytes */{size}'
+        response['Accept-Ranges'] = 'bytes'
+        return response
+    if parsed_range:
+        start, end = parsed_range
+        response = StreamingHttpResponse(
+            _iter_cached_video(data, start, end),
+            status=206,
+            content_type=content_type,
+        )
+        response['Content-Range'] = f'bytes {start}-{end}/{size}'
+        response['Content-Length'] = str(end - start + 1)
+    else:
+        response = StreamingHttpResponse(
+            _iter_cached_video(data),
+            status=200,
+            content_type=content_type,
+        )
+        response['Content-Length'] = str(size)
+    response['Accept-Ranges'] = 'bytes'
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
 @require_GET
 def avatar_video(request, pk):
     intake = Intake.objects.filter(pk=pk).first()
@@ -565,6 +807,17 @@ def avatar_video(request, pk):
         return JsonResponse({'error': 'Valid patient session required.'}, status=403)
     if intake.avatar_status != Intake.AVATAR_STATUS_READY or not intake.avatar_job_id:
         return JsonResponse({'error': 'No ASL avatar video is available.'}, status=404)
+
+    cache_entry = cached_avatar_for_key(
+        intake.avatar_cache_key or avatar_cache_key(intake.avatar_text)
+    )
+    cached_video = cached_avatar_bytes(cache_entry)
+    if cached_video is not None:
+        return _cached_avatar_stream(
+            request,
+            cached_video,
+            cache_entry.mime_type or intake.avatar_mime_type or 'video/mp4',
+        )
 
     now = timezone.now()
     if (
@@ -646,12 +899,21 @@ def ticket_messages(request, pk):
                 confirmed=False,
             )
             intake.status = 'Human interpreter requested'
-            intake.save(update_fields=['status'])
+            intake.stage = Intake.STAGE_INTERPRETER_REQUESTED
+            intake.stage_updated_at = now
+            intake.save(update_fields=['status', 'stage', 'stage_updated_at'])
         return Response(serialize_ticket(intake), status=201)
 
     text, error = _clean_message_text(request.data.get('text', ''))
     if error:
         return Response({'error': error}, status=400)
+
+    def _patient_message_update_fields():
+        if intake.stage == Intake.STAGE_COMPLETED:
+            intake.stage = Intake.STAGE_IN_REVIEW
+            intake.stage_updated_at = now
+            return ['status', 'stage', 'stage_updated_at']
+        return ['status']
 
     if source == TicketMessage.SOURCE_TYPED:
         with transaction.atomic():
@@ -664,7 +926,7 @@ def ticket_messages(request, pk):
                 confirmed=True,
             )
             intake.status = 'Patient replied'
-            intake.save(update_fields=['status'])
+            intake.save(update_fields=_patient_message_update_fields())
         return Response(serialize_ticket(intake), status=201)
 
     raw_id = request.data.get('recognition_id')
@@ -683,7 +945,7 @@ def ticket_messages(request, pk):
             recognition=recognition,
         )
         intake.status = 'Patient replied'
-        intake.save(update_fields=['status'])
+        intake.save(update_fields=_patient_message_update_fields())
     return Response(serialize_ticket(intake), status=201)
 
 
@@ -701,27 +963,69 @@ def detail(request, pk):
     if request.method == 'PATCH':
         if not _is_staff(request):
             return Response({'error': 'Staff login required.'}, status=403)
-        reply = request.data.get('reply')
-        if reply not in REPLIES:
-            return Response({'error': 'Invalid reply'}, status=400)
-        intake.reply = reply
-        intake.status = 'Staff responded'
-        intake.save(update_fields=['reply', 'status'])
-        TicketMessage.objects.create(
-            intake=intake,
-            sender=TicketMessage.SENDER_STAFF,
-            source=TicketMessage.SOURCE_STAFF_REPLY,
-            text=reply,
-            mode='',
-            confirmed=True,
-        )
-        if (
-            intake.avatar_status != Intake.AVATAR_STATUS_READY
-            or intake.avatar_text != reply
-            or not intake.avatar_job_id
-            or not intake.avatar_url
-        ):
-            _refresh_avatar_for_reply(intake, reply)
+
+        data = request.data
+        has_reply = 'reply' in data
+        has_stage = 'stage' in data
+        if not has_reply and not has_stage:
+            return Response({'error': 'Reply or stage required'}, status=400)
+
+        reply = None
+        if has_reply:
+            reply, reply_error = _clean_staff_reply(data.get('reply'))
+            if reply_error:
+                return Response({'error': reply_error}, status=400)
+
+        new_stage = None
+        if has_stage:
+            new_stage = data.get('stage')
+            if new_stage not in STAGE_VALUES:
+                return Response({'error': 'Invalid stage'}, status=400)
+            if new_stage != intake.stage and new_stage not in STAGE_TRANSITIONS.get(
+                intake.stage, set()
+            ):
+                return Response(
+                    {'error': f'Stage cannot change from {intake.stage} to {new_stage}'},
+                    status=400,
+                )
+
+        now = timezone.now()
+        update_fields = []
+        if new_stage and new_stage != intake.stage:
+            intake.stage = new_stage
+            intake.stage_updated_at = now
+            update_fields.extend(['stage', 'stage_updated_at'])
+        if reply is not None:
+            intake.reply = reply
+            intake.status = 'Staff responded'
+            update_fields.extend(['reply', 'status'])
+            # A first staff update means the request is no longer waiting for
+            # review, unless it is already in an interpreter or completed stage.
+            if intake.stage == Intake.STAGE_AWAITING:
+                intake.stage = Intake.STAGE_IN_REVIEW
+                intake.stage_updated_at = now
+                update_fields.extend(['stage', 'stage_updated_at'])
+        if update_fields:
+            intake.save(update_fields=list(dict.fromkeys(update_fields)))
+
+        if reply is not None:
+            TicketMessage.objects.create(
+                intake=intake,
+                sender=TicketMessage.SENDER_STAFF,
+                source=TicketMessage.SOURCE_STAFF_REPLY,
+                text=reply,
+                mode='',
+                confirmed=True,
+            )
+            if (
+                intake.avatar_status != Intake.AVATAR_STATUS_READY
+                or intake.avatar_text != reply
+                or not intake.avatar_job_id
+                or not intake.avatar_url
+            ):
+                # Fixed replies use the shared saved-video cache; custom messages
+                # are signed on demand and stay with this ticket only.
+                _refresh_avatar_for_reply(intake, reply, cache_reply=reply in REPLIES)
         return Response(serialize_ticket(intake))
 
     if _is_staff(request):

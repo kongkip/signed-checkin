@@ -46,11 +46,30 @@ class Intake(models.Model):
         (AVATAR_STATUS_DISABLED, 'Disabled'),
     ]
 
+    STAGE_AWAITING = 'awaiting'
+    STAGE_IN_REVIEW = 'in_review'
+    STAGE_INTERPRETER_REQUESTED = 'interpreter_requested'
+    STAGE_INTERPRETER_ARRANGED = 'interpreter_arranged'
+    STAGE_INTERPRETER_CONNECTED = 'interpreter_connected'
+    STAGE_COMPLETED = 'completed'
+    STAGE_CHOICES = [
+        (STAGE_AWAITING, 'Awaiting review'),
+        (STAGE_IN_REVIEW, 'In progress'),
+        (STAGE_INTERPRETER_REQUESTED, 'Interpreter requested'),
+        (STAGE_INTERPRETER_ARRANGED, 'Interpreter arranged'),
+        (STAGE_INTERPRETER_CONNECTED, 'Interpreter connected'),
+        (STAGE_COMPLETED, 'Completed'),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     code = models.CharField(max_length=80, blank=True)
     text = models.TextField(blank=True)
     confirmed = models.BooleanField(default=False)
     status = models.CharField(max_length=40, default='Awaiting staff')
+    # Operational stage set explicitly by staff (or by patient escalation).
+    # `status` above is kept for backwards compatibility with older clients.
+    stage = models.CharField(max_length=24, choices=STAGE_CHOICES, default=STAGE_AWAITING)
+    stage_updated_at = models.DateTimeField(null=True, blank=True)
     reply = models.CharField(max_length=250, default='Your request has reached reception.')
     recognition = models.OneToOneField(
         Recognition,
@@ -80,10 +99,37 @@ class Intake(models.Model):
     avatar_duration_sec = models.FloatField(null=True, blank=True)
     avatar_error = models.CharField(max_length=200, blank=True)
     avatar_generated_at = models.DateTimeField(null=True, blank=True)
+    avatar_cache_key = models.CharField(max_length=64, blank=True)
     created = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created']
+
+
+class CachedAvatarReply(models.Model):
+    """Local cache of signing-avatar videos for fixed staff replies.
+
+    Only the fixed reply strings are cached. ``key`` indexes the normalized
+    reply together with the configured avatar model/id, so a configuration
+    change starts a new entry. Video bytes are stored server-side and never
+    exposed together with provider URLs or IDs.
+    """
+
+    key = models.CharField(max_length=64, unique=True)
+    reply_text = models.CharField(max_length=250)
+    normalized_text = models.CharField(max_length=250, db_index=True)
+    provider_model = models.CharField(max_length=120, blank=True)
+    provider_avatar = models.CharField(max_length=120, blank=True)
+    job_id = models.CharField(max_length=120, blank=True)
+    file_id = models.CharField(max_length=120, blank=True)
+    url = models.TextField(blank=True)
+    url_expires_at = models.DateTimeField(null=True, blank=True)
+    mime_type = models.CharField(max_length=80, default='video/mp4')
+    duration_sec = models.FloatField(null=True, blank=True)
+    video = models.BinaryField(null=True, blank=True)
+    video_size = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class TicketMessage(models.Model):
