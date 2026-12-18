@@ -337,6 +337,11 @@ export function CaptureFlow({
     void startCamera();
   }
 
+  // With a file ready and the camera off, the primary action (translate /
+  // send) sits directly under the preview so it stays above the fixed
+  // interpreter bar at common desktop heights. Secondary actions follow it.
+  const fileReady = !!file && !cameraLive;
+
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(250px,1fr)] lg:items-start">
       <Announcer announcement={announcement} />
@@ -479,6 +484,8 @@ export function CaptureFlow({
             {shownError}
           </Alert>
         )}
+
+        {fileReady && children}
 
         {state === 'recording' ? (
           <div className="space-y-2">
@@ -637,7 +644,7 @@ export function CaptureFlow({
           </div>
         )}
 
-        {children}
+        {!fileReady && children}
       </div>
 
       <aside className="space-y-4">

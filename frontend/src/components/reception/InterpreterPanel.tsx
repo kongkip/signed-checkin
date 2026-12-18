@@ -25,6 +25,25 @@ export function InterpreterPanel({
     messagesOf(ticket).some((message) => message.source === 'escalation');
   const busy = busyStage !== null;
 
+  // Completed requests are read-only (History view): show a summary only.
+  if (stage === 'completed') {
+    return (
+      <section
+        aria-labelledby="interpreter-heading"
+        className="rounded-2xl border border-line bg-surface px-4 py-3.5 sm:px-5"
+      >
+        <h2 id="interpreter-heading" className="text-[15px] font-bold text-ink">
+          Interpreter
+        </h2>
+        <p className="mt-0.5 text-sm leading-snug text-ink-secondary">
+          {involved
+            ? 'This request included a human interpreter request. The request is completed.'
+            : 'No interpreter requested. The request is completed.'}
+        </p>
+      </section>
+    );
+  }
+
   if (!involved) {
     return (
       <section
@@ -52,22 +71,6 @@ export function InterpreterPanel({
         >
           {busyStage === 'interpreter_requested' ? 'Updating…' : 'Patient needs an interpreter'}
         </Button>
-      </section>
-    );
-  }
-
-  if (stage === 'completed') {
-    return (
-      <section
-        aria-labelledby="interpreter-heading"
-        className="rounded-2xl border border-line bg-surface px-4 py-3.5 sm:px-5"
-      >
-        <h2 id="interpreter-heading" className="text-[15px] font-bold text-ink">
-          Interpreter
-        </h2>
-        <p className="mt-0.5 text-sm leading-snug text-ink-secondary">
-          This request included a human interpreter request. The request is completed.
-        </p>
       </section>
     );
   }
