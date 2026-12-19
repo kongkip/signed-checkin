@@ -83,6 +83,43 @@ export type RecognitionResult = {
   provider_feedback_available: boolean;
 };
 
+export type AslPreference = 'asl-first' | 'bilingual' | 'english-first';
+
+export type AslReviewStatus = 'unreviewed' | 'reviewed';
+
+export type AslOrigin = 'generated' | 'reviewed_avatar' | 'human_recorded';
+
+export type AslContentEntry = {
+  id: string;
+  category: 'welcome' | 'instruction' | 'confirmation' | 'status' | 'error' | 'interpreter' | string;
+  source_text: string;
+  video_path: string;
+  review_status: AslReviewStatus;
+  origin: AslOrigin;
+  available: boolean;
+  outdated: boolean;
+  duration_sec: number | null;
+  mime_type: string;
+  updated_at: string | null;
+};
+
+export type AslCatalog = {
+  default_preference: AslPreference;
+  preferences: AslPreference[];
+  avatar_mode: 'mock' | 'live';
+  avatar_ready: boolean;
+  review_notice: string;
+  entries: AslContentEntry[];
+};
+
+export const ASL_PREFERENCES: AslPreference[] = ['asl-first', 'bilingual', 'english-first'];
+
+export const ASL_PREFERENCE_LABELS: Record<AslPreference, string> = {
+  'asl-first': 'ASL first',
+  bilingual: 'Bilingual',
+  'english-first': 'English first',
+};
+
 export type AppConfig = {
   recognition_mode: 'mock' | 'live';
   live_ready: boolean;
@@ -93,6 +130,7 @@ export type AppConfig = {
   max_youtube_seconds: number;
   retention_days: number;
   patient_session_hours: number;
+  asl_default_preference?: AslPreference;
 };
 
 export type StaffMe = {
@@ -352,6 +390,51 @@ export async function importYouTubeVideo(url: string, signal?: AbortSignal): Pro
   return new File([blob], filename, { type: contentType || 'video/mp4' });
 }
 
+export async function fetchAslCatalog(signal?: AbortSignal): Promise<AslCatalog> {
+  return api<AslCatalog>('asl/content/', { signal });
+}
+
+/**
+ * Optional ASL playback of a recognized message during translation review.
+ * The video is generated on demand from the recognized text only; it does not
+ * verify or independently assess the translation. The backend response is
+ * binary, so errors are parsed as JSON and the bytes are returned as a Blob.
+ */
+export async function generateReviewAslPlayback(
+  recognitionId: string,
+  recognitionToken: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  await ensureCsrf();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = getCookie('csrftoken');
+  if (token) headers['X-CSRFToken'] = token;
+  const response = await fetch('/api/asl/review/', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      recognition_id: recognitionId,
+      recognition_token: recognitionToken,
+    }),
+    credentials: 'same-origin',
+    signal,
+  });
+  if (!response.ok) {
+    let data: unknown = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    throw errorFromResponse(response.status, data);
+  }
+  const blob = await response.blob();
+  if (blob.size <= 0) {
+    throw new Error('ASL playback was empty. The recognized text is still shown for your review.');
+  }
+  return blob;
+}
+
 export function savePatientSession(session: StoredPatientSession): void {
   try {
     window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
@@ -382,6 +465,28 @@ export function loadPatientSession(): StoredPatientSession | null {
 export function clearPatientSession(): void {
   try {
     window.sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+const ASL_PREFERENCE_KEY = 'signed-checkin-asl-preference-v1';
+
+export function loadAslPreference(): AslPreference {
+  try {
+    const stored = window.localStorage.getItem(ASL_PREFERENCE_KEY);
+    if (stored && (ASL_PREFERENCES as string[]).includes(stored)) {
+      return stored as AslPreference;
+    }
+  } catch {
+    // Local storage may be unavailable; the memory preference still works.
+  }
+  return 'asl-first';
+}
+
+export function saveAslPreference(preference: AslPreference): void {
+  try {
+    window.localStorage.setItem(ASL_PREFERENCE_KEY, preference);
   } catch {
     // Ignore storage failures.
   }

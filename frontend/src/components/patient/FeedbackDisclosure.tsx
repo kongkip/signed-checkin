@@ -9,6 +9,7 @@ import {
 import { cn } from '../../lib/cn';
 import { formatDateTime } from '../../lib/format';
 import { feedbackStatusLabel } from '../../lib/ticketState';
+import { ASLText } from '../asl/ASLText';
 import { Button } from '../ui/Button';
 import { Alert, Disclosure, Spinner } from '../ui/Feedback';
 import { Field, selectClasses, textareaClasses } from '../ui/Field';
@@ -218,7 +219,15 @@ export function FeedbackDisclosure({
             </p>
           )}
           {error && (
-            <Alert tone="error" live="alert" title="Feedback not saved">
+            <Alert
+              tone="error"
+              live="alert"
+              title={
+                <ASLText contentId="error.feedback_not_saved" as="span">
+                  Feedback not saved
+                </ASLText>
+              }
+            >
               {error}
             </Alert>
           )}

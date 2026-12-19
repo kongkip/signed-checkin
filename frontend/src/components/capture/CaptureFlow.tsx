@@ -19,6 +19,8 @@ import { formatBytes, formatSeconds } from '../../lib/format';
 import { useAnnouncer } from '../../hooks/useAnnouncer';
 import { useCameraRecorder } from '../../hooks/useCameraRecorder';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
+import { useExclusiveVideo } from '../asl/ASLProvider';
+import { ASLText } from '../asl/ASLText';
 import { Button } from '../ui/Button';
 import { Alert, Announcer, Disclosure, Spinner } from '../ui/Feedback';
 import { inputClasses } from '../ui/Field';
@@ -157,6 +159,8 @@ export function CaptureFlow({
   const [youtubeBusy, setYoutubeBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewAgainRef = useRef<HTMLButtonElement>(null);
+  const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const exclusivePreview = useExclusiveVideo(previewVideoRef);
   const wasRecordingRef = useRef(false);
   const startedAnnouncedRef = useRef(false);
   const fiveAnnouncedRef = useRef(false);
@@ -420,11 +424,13 @@ export function CaptureFlow({
               </>
             ) : file && previewUrl ? (
               <video
+                ref={previewVideoRef}
                 key={previewUrl}
                 src={previewUrl}
                 controls
                 playsInline
                 preload="metadata"
+                {...exclusivePreview}
                 onLoadedMetadata={(event) => {
                   const value = event.currentTarget.duration;
                   setDuration(Number.isFinite(value) ? value : null);
@@ -476,7 +482,18 @@ export function CaptureFlow({
         )}
 
         {shownError && (
-          <Alert tone="error" live="alert" title={errorTitle}>
+          <Alert
+            tone="error"
+            live="alert"
+            title={
+              <ASLText
+                contentId={clientError ? 'error.video_not_added' : 'error.camera_unavailable'}
+                as="span"
+              >
+                {errorTitle}
+              </ASLText>
+            }
+          >
             {shownError}
           </Alert>
         )}

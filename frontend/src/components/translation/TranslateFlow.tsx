@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   errorMessage,
+  generateReviewAslPlayback,
   isAbortError,
   recognizeWithProgress,
   type AppConfig,
@@ -8,12 +9,17 @@ import {
 } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
+import { ASLBadge, ASL_FRAME_CLASS } from '../asl/ASLPlayer';
+import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
+import { ASLInlinePlayer } from '../asl/ASLPlayerHost';
+import { ASLSurfaceProvider, useExclusiveVideo } from '../asl/ASLProvider';
+import { ASLText } from '../asl/ASLText';
 import { CaptureFlow } from '../capture/CaptureFlow';
 import { PracticeOptions, type Scenario } from '../capture/PracticeOptions';
 import { Button } from '../ui/Button';
 import { Alert, Spinner } from '../ui/Feedback';
 import { Field, textareaClasses } from '../ui/Field';
-import { CameraIcon, RefreshIcon, SendIcon, UploadIcon } from '../ui/icons';
+import { CameraIcon, RefreshIcon, SendIcon, UploadIcon, VideoIcon } from '../ui/icons';
 
 export type TranslatePhase = 'capture' | 'processing' | 'review';
 
@@ -27,6 +33,63 @@ const MODE_COPY: Record<'mock' | 'live', string> = {
   live: 'AI translation — please check it. You can correct it before sending.',
 };
 
+function OriginalReviewVideo({ src }: { src: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const exclusive = useExclusiveVideo(videoRef);
+  return (
+    <video
+      ref={videoRef}
+      key={src}
+      src={src}
+      controls
+      playsInline
+      preload="metadata"
+      {...exclusive}
+      className="mt-2.5 aspect-video w-full rounded-xl border border-line bg-black object-contain"
+      aria-label="Your original video"
+    >
+      Your browser can’t play this video preview.
+    </video>
+  );
+}
+
+/** Fixed-size placeholder that mirrors the shared inline player frame while parked. */
+function ReviewAslPlaceholder({
+  note,
+  badge,
+  children,
+}: {
+  note: string;
+  badge?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-2.5">
+      <div className="flex min-h-11 items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pt-1.5">
+          <span
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-white"
+            aria-hidden="true"
+          >
+            <VideoIcon className="h-4 w-4" />
+          </span>
+          <h2 className="text-sm font-bold leading-snug text-ink">ASL translation</h2>
+          {badge && <ASLBadge label={badge} tone="info" />}
+        </div>
+      </div>
+      <div
+        className={cn(
+          ASL_FRAME_CLASS,
+          'flex flex-col items-center justify-center gap-2.5 bg-canvas p-3 text-center',
+        )}
+      >
+        <p className="max-w-xs text-xs leading-snug text-ink-secondary">{note}</p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 type TranslateFlowProps = {
   config: AppConfig;
   submitLabel: string;
@@ -35,6 +98,8 @@ type TranslateFlowProps = {
   onPhaseChange?: (phase: TranslatePhase) => void;
   /** Short explanation shown above the capture controls. */
   intro?: string;
+  /** Optional static ASL registry ID matching the intro copy. */
+  introContentId?: string;
 };
 
 /**
@@ -46,6 +111,7 @@ export function TranslateFlow({
   onSend,
   onPhaseChange,
   intro,
+  introContentId,
 }: TranslateFlowProps) {
   const [file, setFile] = useState<File | null>(null);
   const [scenario, setScenario] = useState<Scenario>('appointment');
@@ -59,6 +125,8 @@ export function TranslateFlow({
   const attemptRef = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const reviewSurfaceId = useId();
+  const reviewSurface = `review:${reviewSurfaceId.replace(/:/g, '')}`;
   const previewUrl = useObjectUrl(file);
 
   const phase: TranslatePhase = result ? 'review' : recognition ? 'processing' : 'capture';
@@ -182,13 +250,32 @@ export function TranslateFlow({
     const liveNotReady = config.recognition_mode === 'live' && !config.live_ready;
     return (
       <div className="mx-auto w-full max-w-6xl space-y-3">
-        {intro && (
-          <p className="max-w-3xl text-lg leading-relaxed text-ink-secondary">{intro}</p>
-        )}
+        {intro &&
+          (introContentId ? (
+            <ASLText
+              contentId={introContentId}
+              as="p"
+              textClassName="text-lg leading-relaxed text-ink-secondary"
+              className="max-w-3xl"
+            >
+              {intro}
+            </ASLText>
+          ) : (
+            <p className="max-w-3xl text-lg leading-relaxed text-ink-secondary">{intro}</p>
+          ))}
         {liveNotReady && (
-          <Alert tone="warning" title="Live translation isn’t ready">
-            The live translation service isn’t configured on this server yet. You can still ask for
-            a human ASL interpreter at any time.
+          <Alert
+            tone="warning"
+            title={
+              <ASLText contentId="error.live_not_ready" as="span">
+                Live translation isn’t ready
+              </ASLText>
+            }
+          >
+            <ASLText contentId="error.live_not_ready_detail" as="span">
+              The live translation service isn’t configured on this server yet. You can still ask
+              for a human ASL interpreter at any time.
+            </ASLText>
           </Alert>
         )}
         <CaptureFlow
@@ -218,11 +305,17 @@ export function TranslateFlow({
             >
               Translate video
             </Button>
-            <p className="text-center text-[15px] leading-snug text-ink-secondary">
+            <ASLText
+              contentId={file ? 'instruction.translate_privacy' : 'instruction.capture'}
+              as="p"
+              align="center"
+              className="justify-center"
+              textClassName="text-center text-[15px] leading-snug text-ink-secondary"
+            >
               {file
                 ? 'Nothing is sent to reception yet. You check the text first.'
                 : 'Record or upload a video to continue.'}
-            </p>
+            </ASLText>
           </div>
         </CaptureFlow>
       </div>
@@ -235,29 +328,44 @@ export function TranslateFlow({
     return (
       <div className="mx-auto w-full max-w-xl">
         <div className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6">
-          <h2
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-xl font-bold leading-tight text-ink focus:outline-none sm:text-2xl"
-          >
-            {isError
-              ? 'Translation didn’t finish'
-              : isSending
-                ? 'Sending your video'
-                : 'Translating your video'}
-          </h2>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2
+              ref={headingRef}
+              tabIndex={-1}
+              className="text-xl font-bold leading-tight text-ink focus:outline-none sm:text-2xl"
+            >
+              {isError
+                ? 'Translation didn’t finish'
+                : isSending
+                  ? 'Sending your video'
+                  : 'Translating your video'}
+            </h2>
+            {isError && <ASLPlaybackButton contentId="error.translation_failed" />}
+          </div>
 
           {isError ? (
             <div className="mt-4 space-y-4">
               <div ref={errorRef} tabIndex={-1} className="focus:outline-none">
-                <Alert tone="error" live="alert" title="We couldn’t translate that video.">
+                <Alert
+                  tone="error"
+                  live="alert"
+                  title={
+                    <ASLText contentId="error.translation_failed_detail" as="span">
+                      We couldn’t translate that video.
+                    </ASLText>
+                  }
+                >
                   {recognition.error}
                 </Alert>
               </div>
-              <p className="text-[15px] leading-relaxed text-ink-secondary">
+              <ASLText
+                contentId="error.translation_failed_next"
+                as="p"
+                textClassName="text-[15px] leading-relaxed text-ink-secondary"
+              >
                 Your video is still here. Try again or go back to check it. You can also ask for a
                 human ASL interpreter below.
-              </p>
+              </ASLText>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Button
                   size="kiosk"
@@ -325,61 +433,129 @@ export function TranslateFlow({
 
   if (phase === 'review' && result) {
     const noReliableText = result.uncertain || !result.text.trim();
+    const canGenerateAsl =
+      !noReliableText && config.avatar_mode === 'live' && config.avatar_ready;
     return (
-      <div className="mx-auto w-full max-w-6xl">
+      <div className="mx-auto w-full max-w-6xl space-y-4">
         <div className="grid gap-4 md:grid-cols-2 md:items-start">
           <section
             aria-labelledby="original-video-heading"
-            className="rounded-2xl border border-line bg-surface p-3 shadow-sm sm:p-4"
+            className="rounded-2xl border border-line bg-surface p-3 shadow-sm"
           >
-            <div className="flex items-center justify-between gap-3">
-              <h2
-                id="original-video-heading"
-                className="text-sm font-bold uppercase tracking-wider text-ink-muted"
-              >
-                Original video
-              </h2>
+            <div className="flex min-h-11 items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pt-1.5">
+                <span
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage text-ink-secondary"
+                  aria-hidden="true"
+                >
+                  <VideoIcon className="h-4 w-4" />
+                </span>
+                <h2
+                  id="original-video-heading"
+                  className="text-sm font-bold leading-snug text-ink"
+                >
+                  Original video
+                </h2>
+              </div>
               {file && (
-                <span className="min-w-0 truncate text-xs font-medium text-ink-muted">
+                <span className="min-w-0 max-w-[50%] truncate pt-2 text-xs font-medium text-ink-muted">
                   {file.name}
                 </span>
               )}
             </div>
             {previewUrl ? (
-              <video
-                key={previewUrl}
-                src={previewUrl}
-                controls
-                playsInline
-                preload="metadata"
-                className="mt-2.5 aspect-video w-full rounded-xl border border-line bg-black object-contain"
-                aria-label="Your original video"
-              >
-                Your browser can’t play this video preview.
-              </video>
+              <OriginalReviewVideo src={previewUrl} />
             ) : (
               <div className="mt-2.5 flex aspect-video w-full items-center justify-center rounded-xl border border-line bg-canvas p-4 text-sm text-ink-muted">
                 Video preview unavailable.
               </div>
             )}
-            <p className="mt-2.5 text-sm leading-snug text-ink-secondary">
-              Compare your video with the translation before sending.
-            </p>
           </section>
 
           <section
-            aria-labelledby="review-heading"
-            className="rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-5"
+            aria-label="ASL translation"
+            className="min-w-0 rounded-2xl border border-line bg-surface p-3 shadow-sm"
           >
+            <ASLSurfaceProvider surface={reviewSurface}>
+              <ASLInlinePlayer surface={reviewSurface}>
+                {canGenerateAsl ? (
+                  <ReviewAslPlaceholder
+                    badge="AI-generated · Unreviewed"
+                    note="Create a signed version of the recognized English text to compare with your original video."
+                  >
+                    <ASLPlaybackButton
+                      key={result.recognition_id}
+                      title="ASL translation"
+                      label="Generate ASL translation"
+                      requestSource={async (signal) => {
+                        const blob = await generateReviewAslPlayback(
+                          result.recognition_id,
+                          result.recognition_token,
+                          signal,
+                        );
+                        const url = URL.createObjectURL(blob);
+                        return {
+                          url,
+                          revoke: true,
+                          caption: result.text,
+                          title: 'ASL translation',
+                          label: `ASL translation of recognized text: ${result.text}`,
+                          badge: 'AI-generated · Unreviewed',
+                          badgeTone: 'info',
+                        };
+                      }}
+                    />
+                  </ReviewAslPlaceholder>
+                ) : (
+                  <ReviewAslPlaceholder
+                    note={
+                      result.text.trim()
+                        ? 'Generated ASL translation isn’t available in this mode. Compare your original video with the English text below.'
+                        : 'There isn’t enough recognized text to create an ASL translation. Record again or ask for an interpreter below.'
+                    }
+                  />
+                )}
+              </ASLInlinePlayer>
+            </ASLSurfaceProvider>
+          </section>
+        </div>
+
+        <div className="space-y-1.5">
+          <ASLText
+            contentId="instruction.review_compare"
+            as="p"
+            textClassName="text-sm leading-snug text-ink-secondary"
+          >
+            Compare your video with the translation before sending.
+          </ASLText>
+          {canGenerateAsl && (
+            <ASLText
+              contentId="instruction.review_asl_playback"
+              as="p"
+              textClassName="text-xs leading-snug text-ink-muted"
+            >
+              Optional ASL playback of the recognized text. AI-generated signing does not check or
+              verify the translation.
+            </ASLText>
+          )}
+        </div>
+
+        <section
+          aria-labelledby="review-heading"
+          className="rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-5"
+        >
             <div className="space-y-2">
-              <h2
-                id="review-heading"
-                ref={headingRef}
-                tabIndex={-1}
-                className="text-xl font-bold leading-tight text-ink focus:outline-none sm:text-2xl"
-              >
-                Check your message
-              </h2>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h2
+                  id="review-heading"
+                  ref={headingRef}
+                  tabIndex={-1}
+                  className="text-xl font-bold leading-tight text-ink focus:outline-none sm:text-2xl"
+                >
+                  Check your message
+                </h2>
+                <ASLPlaybackButton contentId="confirm.check_message" />
+              </div>
               <p
                 className={cn(
                   'inline-flex rounded-full border px-3 py-1 text-sm font-semibold',
@@ -394,10 +570,19 @@ export function TranslateFlow({
 
             {noReliableText ? (
               <div className="mt-4 space-y-4">
-                <Alert tone="warning" title="We’re not sure what you signed.">
-                  The translation didn’t come back clearly, so nothing can be sent yet. Record
-                  again with your face and hands inside the guide, or ask for a human ASL
-                  interpreter below.
+                <Alert
+                  tone="warning"
+                  title={
+                    <ASLText contentId="error.recognition_unclear" as="span">
+                      We’re not sure what you signed.
+                    </ASLText>
+                  }
+                >
+                  <ASLText contentId="error.recognition_unclear_detail" as="span">
+                    The translation didn’t come back clearly, so nothing can be sent yet. Record
+                    again with your face and hands inside the guide, or ask for a human ASL
+                    interpreter below.
+                  </ASLText>
                 </Alert>
                 <Button
                   size="kiosk"
@@ -407,9 +592,14 @@ export function TranslateFlow({
                 >
                   Record again
                 </Button>
-                <p className="text-center text-sm leading-snug text-ink-muted">
+                <ASLText
+                  contentId="error.recognition_unclear_next"
+                  as="p"
+                  align="center"
+                  textClassName="text-center text-sm leading-snug text-ink-muted"
+                >
                   You can also use a different video or ask for an interpreter.
-                </p>
+                </ASLText>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -465,7 +655,15 @@ export function TranslateFlow({
                 )}
 
                 {submitError && (
-                  <Alert tone="error" live="alert" title="Couldn’t send your message">
+                  <Alert
+                    tone="error"
+                    live="alert"
+                    title={
+                      <ASLText contentId="error.send_failed" as="span">
+                        Couldn’t send your message
+                      </ASLText>
+                    }
+                  >
                     {submitError}
                   </Alert>
                 )}
@@ -490,17 +688,25 @@ export function TranslateFlow({
                     Record again
                   </Button>
                 </div>
-                <p className="flex items-start gap-2 text-sm leading-snug text-ink-muted">
-                  <UploadIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    Nothing is sent to reception until you press{' '}
-                    <strong className="font-semibold text-ink">Yes, confirm and send</strong>.
-                  </span>
-                </p>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ASLPlaybackButton contentId="confirm.send" label="Confirm in ASL" />
+                  </div>
+                  <ASLText
+                    contentId="instruction.review_confirm"
+                    as="p"
+                    textClassName="flex items-start gap-2 text-sm leading-snug text-ink-muted"
+                  >
+                    <UploadIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      Nothing is sent to reception until you press{' '}
+                      <strong className="font-semibold text-ink">Yes, confirm and send</strong>.
+                    </span>
+                  </ASLText>
+                </div>
               </form>
             )}
-          </section>
-        </div>
+        </section>
       </div>
     );
   }

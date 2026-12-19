@@ -7,7 +7,9 @@ import {
   type Ticket,
 } from '../../lib/api';
 import { cn } from '../../lib/cn';
-import { TranslateFlow } from '../translation/TranslateFlow';
+import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
+import { ASLText } from '../asl/ASLText';
+import { TranslateFlow, type TranslatePhase } from '../translation/TranslateFlow';
 import { Button } from '../ui/Button';
 import { Sheet } from '../ui/Dialog';
 import { Alert, Spinner } from '../ui/Feedback';
@@ -41,6 +43,13 @@ export function PatientReplyComposer({
   const [typedOpen, setTypedOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetPhase, setSheetPhase] = useState<TranslatePhase>('capture');
+
+  function closeSheet() {
+    if (sheetBusy) return;
+    setSheetOpen(false);
+    setSheetPhase('capture');
+  }
 
   async function sendTyped(event: FormEvent) {
     event.preventDefault();
@@ -69,9 +78,12 @@ export function PatientReplyComposer({
       <section aria-labelledby="reply-heading" className="space-y-3">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="min-w-0">
-            <h2 id="reply-heading" className="text-base font-bold leading-snug text-ink">
-              Reply to reception
-            </h2>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h2 id="reply-heading" className="text-base font-bold leading-snug text-ink">
+                Reply to reception
+              </h2>
+              <ASLPlaybackButton contentId="instruction.reply_to_reception" />
+            </div>
             <p className="text-xs leading-snug text-ink-muted">
               Use made-up details only. Replies go to reception and appear in the conversation.
             </p>
@@ -80,7 +92,10 @@ export function PatientReplyComposer({
             <Button
               size="md"
               className="min-h-12 flex-1 px-4 text-base sm:flex-none"
-              onClick={() => setSheetOpen(true)}
+              onClick={() => {
+                setSheetPhase('capture');
+                setSheetOpen(true);
+              }}
               icon={<HandIcon className="h-5 w-5" />}
             >
               Reply with ASL video
@@ -101,7 +116,15 @@ export function PatientReplyComposer({
         {typedOpen && (
           <form id="typed-reply-form" onSubmit={sendTyped} className="space-y-3 border-t border-line pt-3">
             {typedError && (
-              <Alert tone="error" live="alert" title="Reply not sent">
+              <Alert
+                tone="error"
+                live="alert"
+                title={
+                  <ASLText contentId="error.reply_not_sent" as="span">
+                    Reply not sent
+                  </ASLText>
+                }
+              >
                 {typedError}
               </Alert>
             )}
@@ -141,16 +164,20 @@ export function PatientReplyComposer({
 
       <Sheet
         open={sheetOpen}
-        onClose={() => {
-          if (!sheetBusy) setSheetOpen(false);
-        }}
+        onClose={closeSheet}
         title="Reply with ASL video"
         busy={sheetBusy}
+        workspaceMode={sheetPhase === 'review' ? 'review' : 'auto'}
       >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <ASLPlaybackButton contentId="instruction.reply_asl" label="Play instructions in ASL" />
+        </div>
         <TranslateFlow
           config={config}
           submitLabel="Send ASL reply"
           intro="Record or upload a short reply. Check the text, then send it to reception."
+          introContentId="instruction.reply_intro"
+          onPhaseChange={setSheetPhase}
           onSend={async (result, text) => {
             setSheetBusy(true);
             try {
@@ -167,6 +194,7 @@ export function PatientReplyComposer({
               });
               onTicket(fresh);
               setSheetOpen(false);
+              setSheetPhase('capture');
               onNotice('ASL reply sent to reception.');
             } catch (caught) {
               if (errorStatus(caught) === 403) onExpired();
@@ -177,9 +205,14 @@ export function PatientReplyComposer({
           }}
         />
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-          <p className="text-sm leading-snug text-ink-secondary">
+          <ASLText
+            contentId="interpreter.help_reply"
+            as="p"
+            className="min-w-0 flex-1"
+            textClassName="text-sm leading-snug text-ink-secondary"
+          >
             Need a person instead? You can ask reception for a human ASL interpreter at any time.
-          </p>
+          </ASLText>
           <Button
             variant="primary"
             size="md"
@@ -187,6 +220,7 @@ export function PatientReplyComposer({
             onClick={() => {
               if (sheetBusy) return;
               setSheetOpen(false);
+              setSheetPhase('capture');
               onEscalate();
             }}
           >

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { navigate, useRoute } from './lib/routes';
+import { ASLProvider } from './components/asl/ASLProvider';
 import { PatientApp } from './components/patient/PatientApp';
 import { ReceptionApp } from './components/reception/ReceptionApp';
 
@@ -20,8 +21,20 @@ export default function App() {
     }
   }, [isReception, isKiosk]);
 
-  if (isReception) return <ReceptionApp />;
-  if (isKiosk) return <PatientApp />;
+  if (isReception) {
+    return (
+      <ASLProvider>
+        <ReceptionApp />
+      </ASLProvider>
+    );
+  }
+  if (isKiosk) {
+    return (
+      <ASLProvider>
+        <PatientApp />
+      </ASLProvider>
+    );
+  }
   return (
     <div className="flex min-h-dvh items-center justify-center bg-canvas">
       <p role="status" className="text-[15px] font-medium text-ink-secondary">

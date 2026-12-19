@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 
 def _int_env(name, default):
@@ -58,8 +59,14 @@ REST_FRAMEWORK = {
         'message': os.getenv('MESSAGE_RATE', '30/min'),
         'login': os.getenv('LOGIN_RATE', '10/min'),
         'youtube_download': os.getenv('YOUTUBE_DOWNLOAD_RATE', '10/min'),
+        'asl_playback': os.getenv('ASL_PLAYBACK_RATE', '20/min'),
     },
 }
+
+ASL_ASSET_DIR = Path(
+    os.getenv('ASL_ASSET_DIR')
+    or str(Path(__file__).resolve().parent.parent / 'asl_assets')
+)
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024

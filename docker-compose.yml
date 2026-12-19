@@ -16,6 +16,7 @@ services:
     env_file: .env
     environment:
       DB_HOST: db
+    volumes: [aslassets:/app/asl_assets]
     depends_on:
       db:
         condition: service_healthy
@@ -25,3 +26,4 @@ services:
     depends_on: [backend]
 volumes:
   pgdata:
+  aslassets:

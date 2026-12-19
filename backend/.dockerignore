@@ -1,5 +1,6 @@
-__pycache__
-*.pyc
-db.sqlite3
-.venv
 .env
+asl_assets/
+db.sqlite3
+__pycache__/
+*.pyc
+.venv/

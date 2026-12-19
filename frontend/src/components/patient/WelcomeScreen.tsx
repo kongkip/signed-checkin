@@ -5,10 +5,11 @@ import { RouteLink } from '../../lib/routes';
 import { useHeadingFocus } from '../../hooks/useUi';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { Alert, Disclosure, StatusChip, Spinner } from '../ui/Feedback';
+import { Alert, Disclosure, Spinner } from '../ui/Feedback';
 import { Field, inputClasses } from '../ui/Field';
 import { HandIcon, ShieldIcon, VideoIcon } from '../ui/icons';
-import { Brand } from '../ui/Brand';
+import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
+import { ASLText } from '../asl/ASLText';
 
 const OPTION_BASE =
   'group flex w-full items-center gap-4 rounded-2xl p-4 text-left transition-colors duration-150 disabled:cursor-not-allowed sm:p-5';
@@ -40,40 +41,49 @@ export function WelcomeScreen({
 }) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const headingRef = useHeadingFocus<HTMLHeadingElement>();
-  const practice = config.recognition_mode === 'mock';
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-5 pt-4 sm:px-6 sm:pb-6 lg:px-8">
-      <div className="flex items-start justify-between gap-4">
-        <Brand size="sm" />
-        <StatusChip tone={practice ? 'neutral' : 'info'}>
-          {practice ? 'Practice mode' : 'Live AI'}
-        </StatusChip>
-      </div>
-
-      <div className="mt-5 max-w-2xl space-y-1.5">
-        <h1
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-balance text-3xl font-bold leading-[1.1] tracking-tight text-ink focus:outline-none sm:text-4xl"
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-5 pt-2 sm:px-6 sm:pb-6 lg:px-8">
+      <div className="mt-2 max-w-2xl space-y-2">
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-balance text-3xl font-bold leading-[1.1] tracking-tight text-ink focus:outline-none sm:text-4xl"
+          >
+            Welcome to the clinic.
+          </h1>
+          <ASLPlaybackButton contentId="welcome.title" wrapperClassName="pt-0.5 sm:pt-1" />
+        </div>
+        <ASLText
+          contentId="welcome.prompt"
+          as="p"
+          textClassName="text-lg leading-snug text-ink-secondary"
         >
-          Welcome to the clinic.
-        </h1>
-        <p className="text-lg leading-snug text-ink-secondary">
           How would you like to check in?
-        </p>
+        </ASLText>
       </div>
 
       {directError && (
-        <Alert tone="error" live="alert" title="Request not sent" className="mt-4">
+        <Alert
+          tone="error"
+          live="alert"
+          title={
+            <ASLText contentId="error.request_not_sent" as="span">
+              Request not sent
+            </ASLText>
+          }
+          className="mt-4"
+        >
           {directError}
         </Alert>
       )}
 
       <div className="mt-5 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-        <label className="flex min-h-12 cursor-pointer items-start gap-3">
+        <div className="flex min-h-12 items-start gap-3">
           <input
             ref={consentRef}
+            id="consent-checkbox"
             type="checkbox"
             checked={consent}
             onChange={(event) => onConsentChange(event.target.checked)}
@@ -81,17 +91,25 @@ export function WelcomeScreen({
             aria-describedby={consentError ? 'consent-error' : undefined}
             className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer"
           />
-          <span className="text-[16px] font-medium leading-snug text-ink">
-            This is a practice demo. Use made-up details only.
-            <span className="mt-0.5 block text-sm font-normal text-ink-muted">
-              Don’t use real medical or emergency information.
-            </span>
-          </span>
-        </label>
+          <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <label
+              htmlFor="consent-checkbox"
+              className="min-w-0 max-w-xl cursor-pointer text-[16px] font-medium leading-snug text-ink"
+            >
+              This is a practice demo. Use made-up details only.
+              <span className="mt-0.5 block text-sm font-normal text-ink-muted">
+                Don’t use real medical or emergency information.
+              </span>
+            </label>
+            <ASLPlaybackButton contentId="welcome.consent" />
+          </div>
+        </div>
         {consentError && (
           <div id="consent-error" className="mt-3">
             <Alert tone="error" live="alert">
-              {consentError}
+              <ASLText contentId="error.consent_required" as="span">
+                {consentError}
+              </ASLText>
             </Alert>
           </div>
         )}
@@ -203,26 +221,26 @@ export function WelcomeScreen({
         }
       >
         <div className="space-y-3">
-          <p>
+          <ASLText contentId="welcome.about" as="p">
             Signed Check-In turns a short ASL video into text so reception can read your request.
             You always check and can correct the text before it is sent.
-          </p>
-          {practice ? (
-            <p>
+          </ASLText>
+          {config.recognition_mode === 'mock' ? (
+            <ASLText contentId="welcome.about_practice" as="p">
               This demo is in practice mode. No AI translation service is used; the practice
               translation is a sample chosen with “Practice options”. Feedback stays in this demo.
-            </p>
+            </ASLText>
           ) : (
-            <p>
+            <ASLText contentId="welcome.about_live" as="p">
               This demo uses an AI translation service. Translation can be wrong, so you review
               and confirm the text first. Feedback you send is shared with the translation service
               for the selected part of your video.
-            </p>
+            </ASLText>
           )}
-          <p>
+          <ASLText contentId="welcome.about_interpreter" as="p">
             A human ASL interpreter is available at any time from the button at the bottom of the
             screen. You don’t need to finish a video to ask for one.
-          </p>
+          </ASLText>
           <p>
             Use made-up details only. This is not for real medical or emergency needs. Uploaded
             videos are stored for up to {config.retention_days} days as configured for this demo.

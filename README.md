@@ -2,7 +2,7 @@
 
 Local hackathon MVP, not a clinical product. React/TypeScript/Tailwind, Django REST Framework, PostgreSQL and Docker Compose. **Use synthetic data only. No medical, emergency or clinical interpretation workflows. Never expose this demo publicly.**
 
-The app supports a tablet-friendly patient kiosk, direct human interpreter escalation, two-way patient/reception replies, a staff-authenticated reception queue, per-ticket patient session tokens, explicit feedback on recognition results, optional live Sign-Speak recognition, and optional live ASL signing-avatar replies from reception. Mock mode remains the default and needs no API key.
+The app supports a tablet-friendly patient kiosk, an ASL-first bilingual interface with selectable ASL-first, bilingual and English-first preferences, direct human interpreter escalation, two-way patient/reception replies, a staff-authenticated reception queue, per-ticket patient session tokens, explicit feedback on recognition results, centrally managed static ASL content, optional live Sign-Speak recognition, and optional live ASL signing-avatar replies from reception. Mock mode remains the default and needs no API key.
 
 ## Run
 
@@ -19,7 +19,8 @@ Default local `.env.example` values:
 - `RECOGNITION_MODE=mock`, `AVATAR_MODE=mock`
 - `SIGN_SPEAK_MODEL=slr.4.md`, `SIGN_SPEAK_AVATAR_MODEL=slg.3.md`, `SIGN_SPEAK_AVATAR_ID=default-female`
 - `STAFF_USERNAME=reception` / `STAFF_PASSWORD=local-demo-reception` (seeded at backend start by `ensure_demo_staff`)
-- `RETENTION_DAYS=7`, `PATIENT_SESSION_HOURS=24`, `YOUTUBE_MAX_SECONDS=60`
+- `RETENTION_DAYS=7`, `PATIENT_SESSION_HOURS=24`, `YOUTUBE_MAX_SECONDS=60`, `ASL_PLAYBACK_RATE=20/min`
+- Optional `ASL_ASSET_DIR` (default `backend/asl_assets`; Docker uses `/app/asl_assets` in the `aslassets` volume)
 - `RECOGNITION_MODE=live` requires `SIGN_SPEAK_API_KEY` and `SIGN_SPEAK_MODEL`
 - `AVATAR_MODE=live` requires `SIGN_SPEAK_API_KEY`; recognition and avatar modes are independent
 
@@ -36,6 +37,37 @@ No API secret is sent to the browser. The `.env` file is ignored by git and Dock
 7. In live avatar mode, a staff reply also appears as a signing-avatar video with the text reply kept below as the fallback. In mock mode or if avatar generation fails, the patient still sees the text reply.
 8. Patient replies appear in the conversation history for both the patient and reception. They are stored as ticket messages and are not sent to the avatar service; staff updates (the four fixed replies) can be signed in live avatar mode.
 
+### ASL-first bilingual interface and static ASL content
+
+- **Preferences:** the patient kiosk defaults to `ASL-first`, with `Bilingual` and `English-first` selectable from a compact language control. The preference is stored in `localStorage`. Written English always stays visible so nobody loses the text if a video is unavailable.
+- **Reusable components:** `ASLProvider` loads the content catalog, persists the preference and coordinates a single-active-video registry so playing one video pauses others. `ASLText` pairs meaningful English interface copy with a compact `ASLPlaybackButton`; `ASLPlayer` renders an inline, native-controls video (never an overlay) with loading, error/retry, disclosure and protected-blob support. Original/preview videos in the patient flow also register with the same single-active-video registry.
+- **Central registry:** `backend/checkin/asl_registry.py` holds stable IDs, categories, exact source text and relative video paths for welcome messages, instructions, confirmation prompts, status updates, errors and interpreter requests. The frontend only attaches playback to copy whose text matches a registry entry.
+- **API:** `GET /api/asl/content/` returns the registry with availability, origin and review status (no provider URLs or secrets). `GET /api/asl/content/<content_id>/video/` serves the registered video with range support and returns `404` when an asset is missing or stale; the UI simply hides the playback control and keeps the written text.
+- **Generate static videos:** in live avatar mode, generate missing or outdated videos into `StaticAslAsset` and `ASL_ASSET_DIR`:
+
+  ```sh
+  docker compose exec backend python manage.py generate_asl_content --dry-run
+  docker compose exec backend python manage.py generate_asl_content
+  # Optional: limit to specific stable IDs or regenerate current AI assets.
+  docker compose exec backend python manage.py generate_asl_content --id welcome.title --force
+  ```
+
+  Generated videos are marked `origin=generated` and `review_status=unreviewed`. Provider videos are also recorded in `CachedAvatarReply` keyed by normalized text plus avatar config, so re-runs, retries and content IDs sharing text reuse the cached video without duplicate Sign-Speak calls. In `AVATAR_MODE=mock`, the command makes no provider calls and reports `skipped_mock`; nothing is fabricated.
+- **Replace with reviewed or human-recorded ASL:** import a reviewed avatar video or a human ASL recording over the same stable ID without changing any UI component:
+
+  ```sh
+  docker compose cp /path/to/reviewed.mp4 backend:/tmp/reviewed.mp4
+  docker compose exec backend python manage.py import_asl_video \
+    --id welcome.title --file /tmp/reviewed.mp4 \
+    --origin human_recorded --review-status reviewed
+  # Use --origin reviewed_avatar for a reviewed Sign-Speak avatar video.
+  ```
+
+  Reviewed/human assets are never overwritten by `generate_asl_content`. If the registry source text changes, the asset is reported as `outdated_reviewed` and is not served until re-imported or reviewed.
+- **Optional review playback:** in live avatar mode only, the translation review screen can generate an on-demand ASL playback of the recognized text via `POST /api/asl/review/` (requires the unconsumed recognition ID/token, throttled by `ASL_PLAYBACK_RATE`, returns bytes with `Cache-Control: private, no-store`, and is not added to the shared cache). The screen labels it as optional AI-generated playback that does not check or verify the translation. The control is hidden in mock mode.
+- **Dynamic reception replies:** staff replies continue to use the existing on-demand signing-avatar path and are rendered with `ASLPlayer` and the written reply kept as the exact fallback.
+- **Human escalation preserved:** the pinned interpreter bar, direct escalation path, interpreter trackers and escalation messaging remain available regardless of ASL content availability or recognition failure.
+
 ### Reception workflow
 
 Open **Reception** and sign in with the seeded staff account. Staff can search and filter requests, view confirmed text or "no AI translation shared", conversation history (typed patient replies, translated ASL replies and human-interpreter requests), patient feedback and the ASL avatar status, update request stages/interpreter status, and send one of the four fixed replies. In live avatar mode, sending a fixed reply creates or reuses a signing-avatar video synchronously before the update returns (usually a few seconds). Signing out ends the staff session. The queue, reply, and avatar endpoints are not accessible without a staff session or the matching patient token. The reception workspace exposes only the four fixed replies (the staff API also accepts custom text, which is signed per request and not cached, but the UI does not offer it).
@@ -48,7 +80,9 @@ Open **Reception** and sign in with the seeded staff account. Staff can search a
 - **Authorization:** Staff queue listing, replies, patient detail, and feedback check roles/tokens server-side. Patient tokens cannot edit staff replies. Patient replies (`POST /api/queue/<id>/messages/`) require the ticket's patient token and valid unexpired session; staff sessions alone cannot post as the patient. Avatar video requests require either a staff session or the ticket's patient token.
 - **Patient replies:** Typed replies and direct human-interpreter requests are stored as ticket messages. ASL replies require a valid single-use recognition token (or mock recognition), reject uncertain results, and store the patient-confirmed text. Patient replies are capped at 2000 characters and throttled per IP. They are never sent to the avatar generation service.
 - **Avatar video delivery:** Sign-Speak returns a short-lived presigned URL, which is stored server-side only and never exposed to the browser. The backend proxies bytes through `/api/queue/<id>/avatar/`, refreshes the provider URL when it is near expiry or rejected, retries one transient upstream network failure, and the browser loads the authorized response into a local blob URL. Provider job/file IDs and error details are not exposed.
-- **Upload checks and throttling:** 30 MB limit, allowed video MIME types, lightweight MP4/QuickTime/WebM container signature check, and per-IP DRF throttles for recognition, ticket creation, patient messages, feedback, login and YouTube import (`YOUTUBE_DOWNLOAD_RATE`, default `10/min`). Raw input videos are not persisted by this app; they are streamed to the provider only in live mode. Generated avatar videos for the four fixed staff replies are cached server-side in the database keyed by the normalized reply and configured avatar model/id, so repeat fixed replies are served without regeneration; custom staff messages accepted by the API are sent to the avatar provider in live mode but are not stored in that shared cache. Provider job/file IDs and presigned URLs remain server-side.
+- **Upload checks and throttling:** 30 MB limit, allowed video MIME types, lightweight MP4/QuickTime/WebM container signature check, and per-IP DRF throttles for recognition, ticket creation, patient messages, feedback, login, YouTube import and on-demand review ASL playback (`YOUTUBE_DOWNLOAD_RATE` default `10/min`, `ASL_PLAYBACK_RATE` default `20/min`). Raw input videos are not persisted by this app; they are streamed to the provider only in live mode. Generated avatar videos for the four fixed staff replies are cached server-side in the database keyed by the normalized reply and configured avatar model/id, so repeat fixed replies are served without regeneration; static interface videos are cached in `StaticAslAsset` and `ASL_ASSET_DIR` with provider bytes also shared through `CachedAvatarReply`. Custom staff messages accepted by the API are sent to the avatar provider in live mode but are not stored in that shared cache. Provider job/file IDs and presigned URLs remain server-side.
+- **Static ASL content:** the static catalog and videos contain only fixed, synthetic interface copy from the registry; no patient or ticket data is included. `/api/asl/review/` validates a live, unconsumed recognition token, never exposes provider URLs, returns `Cache-Control: private, no-store`, and is throttled. In mock mode, playback is unavailable and makes no provider call.
+- **ASL review status:** generated static videos are internally marked `unreviewed`; formal Deaf-led linguistic validation is deferred and not implied by the AI-generated label. Reviewed/human replacements can be imported without UI changes.
 - **YouTube links:** `POST /api/video/youtube/` accepts only allow-listed YouTube hosts/URLs (no arbitrary URLs), downloads a public video up to `YOUTUBE_MAX_SECONDS` (default 60) and the 30 MB limit into a fresh temporary directory, streams it back for the normal preview/recognize flow, and deletes the temporary copy once the response ends. The download is throttled. Live streams, longer videos and larger downloads are rejected. In Docker, ffmpeg muxes the audio track; without ffmpeg, the video-only MP4 is used. Nothing from the downloaded video is kept after the request.
 - **Retention:** `python manage.py purge_expired` deletes local ticket rows older than `RETENTION_DAYS` and stale unused recognition records. Cached fixed-reply avatar videos are derived only from the fixed synthetic reply strings and stay in `CachedAvatarReply` until removed or the cache is cleared. It does not delete provider-side resources; cleanup of generated avatar outputs at Sign-Speak is a separate provider operation. Run it on a schedule before any longer-lived deployment.
 - **Local-demo boundaries:** This still is not a production deployment. Use HTTPS and `DJANGO_SECURE_COOKIES=1`, rotate secrets, review consent/retention policy, add audit logging without video or patient data, and move polling to background jobs before any public deployment.
@@ -142,7 +176,7 @@ npm install
 npm run build
 ```
 
-Backend tests (76 tests cover mock contract, upload validation, YouTube URL allow-listing/temporary import/size and duration limits, live recognition and avatar adapter HTTP contracts with fake sessions, avatar authorization/streaming/expiry refresh/failure fallback, fixed-reply avatar caching/keying/range serving, custom reply signing, two-way patient replies (typed, ASL single-use recognition, escalation) and authorization, confirmation, patient tokens, staff auth/CSRF, throttling, feedback, commands, retention and authorization):
+Backend tests (81 tests cover mock contract, upload validation, YouTube URL allow-listing/temporary import/size and duration limits, live recognition and avatar adapter HTTP contracts with fake sessions, avatar authorization/streaming/expiry refresh/failure fallback, fixed-reply avatar caching/keying/range serving, custom reply signing, static ASL registry/catalog/generation/cache/reviewed-import/range serving, on-demand review playback authorization/live-only behavior, two-way patient replies (typed, ASL single-use recognition, escalation) and authorization, confirmation, patient tokens, staff auth/CSRF, throttling, feedback, commands, retention and authorization):
 
 ```sh
 cd backend
@@ -160,8 +194,8 @@ Browser verification performed against the Docker stack: tablet viewport, consen
 
 ## Next steps
 
-- Verify live recognition and avatar signing quality with an authorized synthetic ASL sample and Deaf user review; do not assume generated signing is clinically or linguistically adequate.
+- Verify live recognition and avatar signing quality with an authorized synthetic ASL sample and Deaf user review; do not assume generated signing is clinically or linguistically adequate. Replace generated static videos with reviewed avatar or human-recorded ASL via `import_asl_video`.
 - Schedule `purge_expired`, add explicit retention/consent configuration per deployment, add provider-side cleanup for generated avatar outputs, and add audit logs without video or patient data.
 - Move synchronous live recognition polling and avatar generation to background jobs/webhooks.
-- ASL-native instructions and Deaf-led accessibility testing; real interpreter dispatch integration.
+- Complete Deaf-led ASL content review and accessibility testing; real interpreter dispatch integration.
 - No medical interpretation, emergency handling or KSL support.

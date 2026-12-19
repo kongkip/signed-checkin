@@ -65,7 +65,7 @@ export function Alert({
         {iconOverride ?? config.icon}
       </span>
       <div className="min-w-0 flex-1 space-y-1 text-[15px] leading-relaxed">
-        {title && <p className="font-semibold text-ink">{title}</p>}
+        {title && <div className="font-semibold text-ink">{title}</div>}
         {children && <div className="text-ink-secondary">{children}</div>}
         {action && <div className="pt-2">{action}</div>}
       </div>

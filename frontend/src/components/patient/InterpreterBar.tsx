@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
+import { ASLText } from '../asl/ASLText';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Feedback';
 import { HandIcon } from '../ui/icons';
@@ -13,12 +15,14 @@ export function InterpreterBar({
   busy,
   disabled,
   error,
+  aslContentId,
   onAction,
 }: {
   label: string;
   busy: boolean;
   disabled?: boolean;
   error?: string;
+  aslContentId?: string;
   onAction: () => void;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
@@ -62,33 +66,41 @@ export function InterpreterBar({
             {error}
           </p>
         )}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
             <span
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-white"
               aria-hidden="true"
             >
               <HandIcon className="h-5 w-5" />
             </span>
-            <div>
-              <p className="text-[15px] font-bold leading-snug text-primary">
+            <ASLText
+              contentId="interpreter.help"
+              as="div"
+              className="min-w-0"
+              textClassName="min-w-0"
+            >
+              <span className="block text-[15px] font-bold leading-snug text-primary">
                 Need a person instead?
-              </p>
-              <p className="text-sm leading-snug text-primary">
+              </span>
+              <span className="block text-sm leading-snug text-primary">
                 You can ask for a human ASL interpreter at any time.
-              </p>
-            </div>
+              </span>
+            </ASLText>
           </div>
-          <Button
-            variant="primary"
-            size="md"
-            onClick={onAction}
-            disabled={busy || disabled}
-            icon={busy ? <Spinner className="h-4 w-4" /> : <HandIcon className="h-4 w-4" />}
-            className="shrink-0"
-          >
-            {busy ? 'Asking reception…' : label}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+            {aslContentId && <ASLPlaybackButton contentId={aslContentId} label="ASL" />}
+            <Button
+              variant="primary"
+              size="md"
+              onClick={onAction}
+              disabled={busy || disabled}
+              icon={busy ? <Spinner className="h-4 w-4" /> : <HandIcon className="h-4 w-4" />}
+              className="shrink-0"
+            >
+              {busy ? 'Asking reception…' : label}
+            </Button>
+          </div>
         </div>
       </div>
     </div>

@@ -132,6 +132,51 @@ class CachedAvatarReply(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class StaticAslAsset(models.Model):
+    """Server-side record of one static ASL content video.
+
+    ``content_id`` matches the central registry. Generated videos are stored
+    with origin ``generated`` and review status ``unreviewed``. A reviewed
+    avatar video or a human-recorded ASL video can replace the generated file
+    for the same content ID without changing UI components.
+    """
+
+    ORIGIN_GENERATED = 'generated'
+    ORIGIN_REVIEWED_AVATAR = 'reviewed_avatar'
+    ORIGIN_HUMAN_RECORDED = 'human_recorded'
+    ORIGIN_CHOICES = [
+        (ORIGIN_GENERATED, 'AI generated'),
+        (ORIGIN_REVIEWED_AVATAR, 'Reviewed avatar'),
+        (ORIGIN_HUMAN_RECORDED, 'Human recorded'),
+    ]
+
+    REVIEW_UNREVIEWED = 'unreviewed'
+    REVIEW_REVIEWED = 'reviewed'
+    REVIEW_CHOICES = [
+        (REVIEW_UNREVIEWED, 'Unreviewed'),
+        (REVIEW_REVIEWED, 'Reviewed'),
+    ]
+
+    content_id = models.CharField(max_length=120, unique=True)
+    source_text = models.TextField()
+    source_hash = models.CharField(max_length=64)
+    video_path = models.CharField(max_length=255)
+    origin = models.CharField(max_length=24, choices=ORIGIN_CHOICES, default=ORIGIN_GENERATED)
+    review_status = models.CharField(
+        max_length=16,
+        choices=REVIEW_CHOICES,
+        default=REVIEW_UNREVIEWED,
+    )
+    provider_model = models.CharField(max_length=120, blank=True)
+    provider_avatar = models.CharField(max_length=120, blank=True)
+    provider_job_id = models.CharField(max_length=120, blank=True)
+    cache_key = models.CharField(max_length=64, blank=True)
+    mime_type = models.CharField(max_length=80, default='video/mp4')
+    duration_sec = models.FloatField(null=True, blank=True)
+    generated_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class TicketMessage(models.Model):
     """Follow-up message in a ticket conversation.
 

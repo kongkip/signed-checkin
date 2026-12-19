@@ -1,127 +1,16 @@
-import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { isAbortError, type Ticket, type TicketMessage } from '../../lib/api';
+import type { ReactNode, RefObject } from 'react';
+import type { Ticket, TicketMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { formatTime } from '../../lib/format';
 import { latestStaffMessage, ticketStage } from '../../lib/ticketState';
-import { Button } from '../ui/Button';
+import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
+import { ASLText } from '../asl/ASLText';
 import { Spinner } from '../ui/Feedback';
 import {
   CheckCircleIcon,
   HandIcon,
   MessageIcon,
-  SparklesIcon,
-  VideoIcon,
 } from '../ui/icons';
-
-type AvatarLoadState =
-  | { status: 'loading' }
-  | { status: 'ready'; url: string }
-  | { status: 'error' };
-
-function AvatarVideo({
-  videoUrl,
-  caption,
-  token,
-  refreshKey,
-}: {
-  videoUrl: string;
-  caption: string;
-  token: string;
-  refreshKey: string;
-}) {
-  const [attempt, setAttempt] = useState(0);
-  const [loadState, setLoadState] = useState<AvatarLoadState>({ status: 'loading' });
-
-  useEffect(() => {
-    let active = true;
-    let objectUrl = '';
-    const controller = new AbortController();
-    setLoadState({ status: 'loading' });
-    fetch(videoUrl, {
-      headers: token ? { 'X-Patient-Token': token } : undefined,
-      credentials: 'same-origin',
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Avatar video unavailable');
-        const blob = await response.blob();
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setLoadState({ status: 'ready', url: objectUrl });
-      })
-      .catch((caught) => {
-        if (!active || isAbortError(caught)) return;
-        setLoadState({ status: 'error' });
-      });
-    return () => {
-      active = false;
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [videoUrl, token, refreshKey, attempt]);
-
-  return (
-    <div className="mt-3 rounded-xl border border-line bg-surface p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-sm font-bold leading-snug text-ink">
-          <span
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-white"
-            aria-hidden="true"
-          >
-            <VideoIcon className="h-4 w-4" />
-          </span>
-          ASL video reply
-        </p>
-        <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
-          <SparklesIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          AI-generated signing
-        </span>
-      </div>
-
-      {loadState.status === 'loading' && (
-        <p
-          role="status"
-          className="mt-2.5 flex min-h-20 items-center justify-center gap-2 rounded-xl border border-line bg-canvas px-3 py-4 text-sm font-medium text-ink-secondary"
-        >
-          <Spinner className="h-4 w-4 text-primary" />
-          Loading ASL video reply…
-        </p>
-      )}
-
-      {loadState.status === 'error' && (
-        <div className="mt-2.5 space-y-2 rounded-xl border border-line bg-canvas p-3.5">
-          <p className="text-sm leading-relaxed text-ink-secondary">
-            The ASL video reply isn’t available right now. The written reply above is shown
-            instead.
-          </p>
-          <Button variant="secondary" size="md" onClick={() => setAttempt((value) => value + 1)}>
-            Try loading again
-          </Button>
-        </div>
-      )}
-
-      {loadState.status === 'ready' && (
-        <figure className="mt-2.5 space-y-2">
-          <video
-            key={loadState.url}
-            src={loadState.url}
-            controls
-            playsInline
-            preload="metadata"
-            aria-label={`ASL video reply: ${caption}`}
-            className="block max-h-[min(55dvh,30rem)] w-full rounded-xl border border-line bg-black object-contain"
-          >
-            Your browser can’t play this video. The written reply above is the same message.
-          </video>
-          <figcaption className="text-xs leading-relaxed text-ink-muted">
-            AI-generated signing may differ from the written reply. The written reply above is the
-            exact message.
-          </figcaption>
-        </figure>
-      )}
-    </div>
-  );
-}
 
 function isInterpreterUpdate(message: TicketMessage): boolean {
   return message.sender === 'staff' && /interpreter/i.test(message.text);
@@ -199,24 +88,38 @@ export function ReceptionUpdate({
                 aria-hidden="true"
               />
               <div>
-                <h3 className="text-[15px] font-bold leading-snug text-success-ink">
-                  Request complete
-                </h3>
-                <p className="mt-0.5 text-sm leading-relaxed text-ink-secondary">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h3 className="text-[15px] font-bold leading-snug text-success-ink">
+                    Request complete
+                  </h3>
+                  <ASLPlaybackButton contentId="status.request_complete" />
+                </div>
+                <ASLText
+                  contentId="status.complete_no_message"
+                  as="p"
+                  textClassName="mt-0.5 text-sm leading-relaxed text-ink-secondary"
+                >
                   Reception marked this request as complete without sending a written update.
-                </p>
+                </ASLText>
               </div>
             </div>
           ) : (
             <div className="flex items-start gap-3 rounded-xl border border-line bg-canvas p-3.5">
               <MessageIcon className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
               <div>
-                <h3 className="text-[15px] font-bold leading-snug text-ink">
-                  Waiting for reception
-                </h3>
-                <p className="mt-0.5 text-sm leading-relaxed text-ink-secondary">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h3 className="text-[15px] font-bold leading-snug text-ink">
+                    Waiting for reception
+                  </h3>
+                  <ASLPlaybackButton contentId="status.waiting_reception" />
+                </div>
+                <ASLText
+                  contentId="status.waiting_detail"
+                  as="p"
+                  textClassName="mt-0.5 text-sm leading-relaxed text-ink-secondary"
+                >
                   Reception has your request. Their reply will appear here automatically.
-                </p>
+                </ASLText>
               </div>
             </div>
           )
@@ -232,8 +135,17 @@ export function ReceptionUpdate({
                         aria-hidden="true"
                       />
                       <div>
-                        <p className="font-semibold text-ink">Interpreter request</p>
-                        <p className="mt-0.5">You asked for a human ASL interpreter.</p>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <p className="font-semibold text-ink">Interpreter request</p>
+                          <ASLPlaybackButton contentId="interpreter.request_title" />
+                        </div>
+                        <ASLText
+                          contentId="interpreter.requested_detail"
+                          as="p"
+                          textClassName="mt-0.5"
+                        >
+                          You asked for a human ASL interpreter.
+                        </ASLText>
                         <time
                           dateTime={message.created_at}
                           className="mt-1 block text-xs text-ink-muted"
@@ -334,12 +246,23 @@ export function ReceptionUpdate({
                       </p>
                     )}
                     {showReadyVideo && (
-                      <AvatarVideo
-                        videoUrl={avatar.video_url!}
-                        caption={avatar.caption || message.text}
-                        token={patientToken}
-                        refreshKey={refreshKey}
-                      />
+                      <div className="mt-3 border-t border-line pt-3">
+                        <ASLPlaybackButton
+                          key={refreshKey}
+                          title="ASL video reply"
+                          label="Play ASL video reply"
+                          requestSource={async () => ({
+                            url: avatar.video_url!,
+                            patientToken,
+                            refreshKey,
+                            caption: avatar.caption || message.text,
+                            label: `ASL video reply: ${avatar.caption || message.text}`,
+                            title: 'ASL video reply',
+                            badge: 'AI-generated · Unreviewed',
+                            badgeTone: 'info',
+                          })}
+                        />
+                      </div>
                     )}
                     {showFailedAvatar && (
                       <p className="mt-3 border-t border-line pt-3 text-sm leading-relaxed text-ink-secondary">

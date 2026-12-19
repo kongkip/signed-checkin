@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { AppConfig, Ticket } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import {
@@ -6,10 +6,9 @@ import {
   latestStaffMessage,
   ticketStage,
 } from '../../lib/ticketState';
+import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
+import { ASLText } from '../asl/ASLText';
 import { InterpreterSteps } from '../status/InterpreterSteps';
-import { Brand } from '../ui/Brand';
-import { Button } from '../ui/Button';
-import { Dialog } from '../ui/Dialog';
 import { Alert, Disclosure, StatusChip } from '../ui/Feedback';
 import { CheckCircleIcon, HandIcon } from '../ui/icons';
 import { FeedbackDisclosure } from './FeedbackDisclosure';
@@ -17,13 +16,26 @@ import { PatientReplyComposer } from './PatientReplyComposer';
 import { ReceptionUpdate } from './ReceptionUpdate';
 import { RequestTracker } from './RequestTracker';
 
+const STATUS_ASL_IDS: Record<string, string> = {
+  Complete: 'status.complete',
+  'Reception replied': 'status.reception_replied',
+  'Interpreter requested': 'status.interpreter_requested',
+  'Request received': 'status.request_received',
+};
+
+const NOTICE_ASL_IDS: Record<string, string> = {
+  'Reception has been asked for a human ASL interpreter.': 'interpreter.requested_notice',
+  'Reply sent to reception.': 'status.reply_sent',
+  'ASL reply sent to reception.': 'status.asl_reply_sent',
+};
+
 function CompletePanel() {
   return (
     <section
       aria-labelledby="complete-heading"
       className="rounded-2xl border border-success/30 bg-success-soft p-4 shadow-sm"
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5">
         <span
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-success text-white"
           aria-hidden="true"
@@ -33,11 +45,17 @@ function CompletePanel() {
         <h2 id="complete-heading" className="text-base font-bold leading-snug text-success-ink">
           You’re all set
         </h2>
+        <ASLPlaybackButton contentId="status.all_set" label="ASL" />
       </div>
-      <p className="mt-2 text-sm leading-snug text-ink-secondary">
+      <ASLText
+        contentId="status.complete_detail"
+        as="p"
+        className="mt-2"
+        textClassName="text-sm leading-snug text-ink-secondary"
+      >
         Reception marked this request as complete. If you still need help, ask for an interpreter
         below or start a new check-in.
-      </p>
+      </ASLText>
     </section>
   );
 }
@@ -108,7 +126,6 @@ export function WaitingScreen({
   onTicket,
   onRefresh,
   onExpired,
-  onNewCheckIn,
   onEscalate,
 }: {
   config: AppConfig;
@@ -121,10 +138,8 @@ export function WaitingScreen({
   onTicket: (fresh: Ticket) => void;
   onRefresh: () => void;
   onExpired: () => void;
-  onNewCheckIn: () => void;
   onEscalate: () => void;
 }) {
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const stage = ticketStage(ticket);
   const interpreterFlow = interpreterRequested(ticket);
   const reference = ticket.id.replace(/-/g, '').slice(0, 8).toUpperCase();
@@ -137,6 +152,8 @@ export function WaitingScreen({
         : interpreterFlow
           ? 'Interpreter requested'
           : 'Request received';
+  const statusAslId = STATUS_ASL_IDS[statusLabel];
+  const noticeAslId = NOTICE_ASL_IDS[notice];
   const feedRef = useRef<HTMLDivElement>(null);
   const firstFeedScroll = useRef(true);
   const stickToBottom = useRef(false);
@@ -186,17 +203,6 @@ export function WaitingScreen({
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-56 pt-3 sm:px-6 sm:pb-44 md:min-h-0 md:pb-[calc(var(--interpreter-bar-h,4.75rem)+1rem)] lg:px-8">
       <div className="shrink-0">
-        <div className="flex items-center justify-between gap-3">
-          <Brand size="sm" />
-          <Button
-            variant="ghost"
-            size="md"
-            onClick={() => setConfirmOpen(true)}
-            className="shrink-0 px-2 underline decoration-line-strong underline-offset-4"
-          >
-            Start a new check-in
-          </Button>
-        </div>
         <h1 className="sr-only">
           {stage === 'completed' ? 'This request is complete' : 'Request received'}
         </h1>
@@ -204,19 +210,41 @@ export function WaitingScreen({
         {(sessionExpired || pollError || notice) && (
           <div className="mt-3 space-y-2">
             {sessionExpired && (
-              <Alert tone="warning" title="This patient session has ended.">
-                You can still read this page, but you can’t send new replies or feedback. Start a
-                new check-in to contact reception again.
+              <Alert
+                tone="warning"
+                title={
+                  <ASLText contentId="error.session_ended" as="span">
+                    This patient session has ended.
+                  </ASLText>
+                }
+              >
+                <ASLText contentId="error.session_ended_detail" as="span">
+                  You can still read this page, but you can’t send new replies or feedback. Start a
+                  new check-in to contact reception again.
+                </ASLText>
               </Alert>
             )}
             {pollError && (
-              <Alert tone="warning" title="Updates paused">
+              <Alert
+                tone="warning"
+                title={
+                  <ASLText contentId="status.updates_paused" as="span">
+                    Updates paused
+                  </ASLText>
+                }
+              >
                 {pollError}
               </Alert>
             )}
             {notice && (
               <Alert tone="success" live="status">
-                {notice}
+                {noticeAslId ? (
+                  <ASLText contentId={noticeAslId} as="span" textClassName="font-semibold">
+                    {notice}
+                  </ASLText>
+                ) : (
+                  notice
+                )}
               </Alert>
             )}
           </div>
@@ -240,16 +268,24 @@ export function WaitingScreen({
             </p>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <p className="font-mono text-base font-bold tracking-wider text-ink">{reference}</p>
-              <StatusChip
-                tone={stage === 'completed' || hasStaffReply ? 'success' : 'info'}
-                icon={<CheckCircleIcon className="h-3.5 w-3.5" />}
-              >
-                {statusLabel}
-              </StatusChip>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusChip
+                  tone={stage === 'completed' || hasStaffReply ? 'success' : 'info'}
+                  icon={<CheckCircleIcon className="h-3.5 w-3.5" />}
+                >
+                  {statusLabel}
+                </StatusChip>
+                {statusAslId && <ASLPlaybackButton contentId={statusAslId} label="ASL" />}
+              </div>
             </div>
-            <p className="mt-2 text-xs leading-snug text-ink-muted">
+            <ASLText
+              contentId="instruction.waiting_updates"
+              as="p"
+              className="mt-2"
+              textClassName="text-xs leading-snug text-ink-muted"
+            >
               This page updates on its own. Keep it open for reception’s reply.
-            </p>
+            </ASLText>
           </section>
 
           {stage === 'completed' ? (
@@ -259,11 +295,12 @@ export function WaitingScreen({
               aria-labelledby="tracker-heading"
               className="rounded-2xl border border-line bg-surface p-4 shadow-sm"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <HandIcon className="h-4 w-4 text-primary" aria-hidden="true" />
                 <h2 id="tracker-heading" className="text-base font-bold leading-snug text-ink">
                   Interpreter request
                 </h2>
+                <ASLPlaybackButton contentId="interpreter.request_title" label="ASL" />
               </div>
               <div className="mt-3">
                 <InterpreterSteps ticket={ticket} audience="patient" />
@@ -306,33 +343,6 @@ export function WaitingScreen({
           />
         </div>
       </div>
-
-      <Dialog
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title="Start a new check-in?"
-        footer={
-          <>
-            <Button variant="secondary" data-autofocus onClick={() => setConfirmOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setConfirmOpen(false);
-                onNewCheckIn();
-              }}
-            >
-              Start new check-in
-            </Button>
-          </>
-        }
-      >
-        <p>
-          This clears the screen and ends this patient session. Reception can still see your
-          current request. Start a new check-in only if you need to send a new request.
-        </p>
-      </Dialog>
     </main>
   );
 }

@@ -12,11 +12,25 @@ from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import CachedAvatarReply, Feedback, Intake, Recognition, TicketMessage
+from .asl_assets import (
+    asset_file_path,
+    import_reviewed_video,
+    resolve_effective_asset,
+    sync_static_assets,
+)
+from .asl_registry import all_entries, get_entry
+from .models import (
+    CachedAvatarReply,
+    Feedback,
+    Intake,
+    Recognition,
+    StaticAslAsset,
+    TicketMessage,
+)
 from .avatar_cache import (
     CachedAvatarVideo,
     avatar_cache_key,
@@ -1465,6 +1479,288 @@ class ConfigAndCommandTests(ApiTestBase):
         self.assertIn('"segments": 1', output)
         self.assertNotIn('test-secret-key', output)
         self.assertNotIn('signature=secret', output)
+
+
+class StaticAslContentTests(ApiTestBase):
+    def setUp(self):
+        super().setUp()
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        override = override_settings(ASL_ASSET_DIR=self.tempdir.name)
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def live_avatar_result(self, job_id='slggen_static_1'):
+        return {
+            'mode': 'live',
+            'url': 'https://storage.example.test/static-avatar.mp4?signature=provider-secret',
+            'file_id': 'file_static_1',
+            'expires_at': int(time.time()) + 3600,
+            'mime_type': 'video/mp4',
+            'duration_sec': 2.4,
+            'model': 'slg.3.md',
+            'avatar': 'default-female',
+            'job_id': job_id,
+            'segments': [],
+        }
+
+    @patch('checkin.asl_assets.generate_avatar')
+    def test_catalog_lists_registry_and_mock_falls_back_without_videos(self, generate):
+        response = self.client.get('/api/asl/content/')
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['default_preference'], 'asl-first')
+        self.assertEqual(
+            data['preferences'],
+            ['asl-first', 'bilingual', 'english-first'],
+        )
+        self.assertEqual(data['avatar_mode'], 'mock')
+        self.assertFalse(data['avatar_ready'])
+        entries = {entry['id']: entry for entry in data['entries']}
+        self.assertEqual(len(entries), len(all_entries()))
+        self.assertEqual(set(entries), {entry['id'] for entry in all_entries()})
+        for entry in entries.values():
+            self.assertEqual(entry['review_status'], 'unreviewed')
+            self.assertEqual(entry['origin'], 'generated')
+            self.assertFalse(entry['available'])
+            self.assertTrue(entry['source_text'])
+            self.assertTrue(entry['video_path'])
+        self.assertNotIn('provider-secret', response.content.decode())
+
+        unknown = self.client.get('/api/asl/content/not-a-content-id/video/')
+        self.assertEqual(unknown.status_code, 404)
+        unavailable = self.client.get('/api/asl/content/welcome.title/video/')
+        self.assertEqual(unavailable.status_code, 404)
+
+        out = io.StringIO()
+        call_command('generate_asl_content', stdout=out)
+        generate.assert_not_called()
+        self.assertIn('skipped_mock', out.getvalue())
+        self.assertEqual(StaticAslAsset.objects.count(), 0)
+        self.assertFalse(asset_file_path(get_entry('welcome.title')['video_path']).exists())
+
+    @patch.dict(os.environ, {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'})
+    def test_live_generation_caches_marks_unreviewed_and_serves_ranges(self):
+        video = mp4_bytes() + b'synthetic-static-asl'
+        out = io.StringIO()
+        with patch(
+            'checkin.avatar_cache.download_avatar_video',
+            return_value=CachedAvatarVideo(data=video, mime_type='video/mp4'),
+        ) as download, patch(
+            'checkin.asl_assets.generate_avatar',
+            return_value=self.live_avatar_result(),
+        ) as generate:
+            call_command('generate_asl_content', id=['welcome.title'], stdout=out)
+            self.assertEqual(generate.call_count, 1)
+            generate.assert_called_once_with(get_entry('welcome.title')['source_text'])
+            self.assertEqual(download.call_count, 1)
+            self.assertIn('generated=1', out.getvalue())
+
+            out_again = io.StringIO()
+            call_command('generate_asl_content', id=['welcome.title'], stdout=out_again)
+            self.assertEqual(generate.call_count, 1)
+            self.assertEqual(download.call_count, 1)
+            self.assertIn('current=1', out_again.getvalue())
+
+        record = StaticAslAsset.objects.get(content_id='welcome.title')
+        self.assertEqual(record.origin, StaticAslAsset.ORIGIN_GENERATED)
+        self.assertEqual(record.review_status, StaticAslAsset.REVIEW_UNREVIEWED)
+        self.assertEqual(record.source_text, get_entry('welcome.title')['source_text'])
+        self.assertEqual(record.provider_model, 'slg.3.md')
+        self.assertEqual(record.provider_avatar, 'default-female')
+        self.assertEqual(record.provider_job_id, 'slggen_static_1')
+        self.assertEqual(asset_file_path(record.video_path).read_bytes(), video)
+
+        catalog = self.client.get('/api/asl/content/').json()
+        self.assertTrue(catalog['avatar_ready'])
+        entry = next(item for item in catalog['entries'] if item['id'] == 'welcome.title')
+        self.assertTrue(entry['available'])
+        self.assertFalse(entry['outdated'])
+        self.assertEqual(entry['review_status'], 'unreviewed')
+        self.assertEqual(entry['origin'], 'generated')
+        self.assertNotIn('provider-secret', self.client.get('/api/asl/content/').content.decode())
+
+        full = self.client.get('/api/asl/content/welcome.title/video/')
+        self.assertEqual(full.status_code, 200)
+        self.assertEqual(b''.join(full.streaming_content), video)
+        self.assertEqual(full['Content-Type'], 'video/mp4')
+        self.assertEqual(full['X-Content-Type-Options'], 'nosniff')
+        partial = self.client.get(
+            '/api/asl/content/welcome.title/video/',
+            HTTP_RANGE='bytes=4-11',
+        )
+        self.assertEqual(partial.status_code, 206)
+        self.assertEqual(b''.join(partial.streaming_content), video[4:12])
+        self.assertEqual(partial['Content-Range'], f'bytes 4-11/{len(video)}')
+        suffix = self.client.get(
+            '/api/asl/content/welcome.title/video/',
+            HTTP_RANGE='bytes=-6',
+        )
+        self.assertEqual(suffix.status_code, 206)
+        self.assertEqual(b''.join(suffix.streaming_content), video[-6:])
+        invalid = self.client.get(
+            '/api/asl/content/welcome.title/video/',
+            HTTP_RANGE=f'bytes={len(video)}-',
+        )
+        self.assertEqual(invalid.status_code, 416)
+
+    @patch.dict(os.environ, {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'})
+    def test_outdated_generated_asset_is_not_served_until_regenerated(self):
+        video = mp4_bytes() + b'first-generation'
+        with patch(
+            'checkin.avatar_cache.download_avatar_video',
+            return_value=CachedAvatarVideo(data=video, mime_type='video/mp4'),
+        ), patch(
+            'checkin.asl_assets.generate_avatar',
+            return_value=self.live_avatar_result(),
+        ) as generate:
+            call_command(
+                'generate_asl_content',
+                id=['welcome.title'],
+                stdout=io.StringIO(),
+            )
+            self.assertEqual(generate.call_count, 1)
+            StaticAslAsset.objects.filter(content_id='welcome.title').update(
+                source_hash='stale-hash',
+            )
+            entry = get_entry('welcome.title')
+            stale = resolve_effective_asset(entry)
+            self.assertTrue(stale['outdated'])
+            self.assertFalse(stale['available'])
+            self.assertEqual(
+                self.client.get('/api/asl/content/welcome.title/video/').status_code,
+                404,
+            )
+
+            dry = sync_static_assets(['welcome.title'], dry_run=True)
+            self.assertEqual(dry[0]['status'], 'would_generate')
+            self.assertEqual(dry[0]['reason'], 'outdated')
+            self.assertEqual(generate.call_count, 1)
+
+            regenerated = sync_static_assets(['welcome.title'])
+            # The same source text is already in the shared avatar cache, so the
+            # outdated file is rebuilt from cache without a duplicate API call.
+            self.assertEqual(regenerated[0]['status'], 'copied_from_cache')
+            self.assertEqual(regenerated[0]['reason'], 'outdated')
+            self.assertEqual(generate.call_count, 1)
+            fresh = resolve_effective_asset(entry)
+            self.assertTrue(fresh['available'])
+            self.assertFalse(fresh['outdated'])
+
+    @patch.dict(os.environ, {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'})
+    def test_import_reviewed_human_video_replaces_generated_asset(self):
+        generated = mp4_bytes() + b'generated'
+        with patch(
+            'checkin.avatar_cache.download_avatar_video',
+            return_value=CachedAvatarVideo(data=generated, mime_type='video/mp4'),
+        ), patch('checkin.asl_assets.generate_avatar', return_value=self.live_avatar_result()):
+            call_command(
+                'generate_asl_content',
+                id=['welcome.title'],
+                stdout=io.StringIO(),
+            )
+        reviewed = mp4_bytes() + b'human-recorded-asl'
+        source = os.path.join(self.tempdir.name, 'reviewed.mp4')
+        with open(source, 'wb') as handle:
+            handle.write(reviewed)
+
+        out = io.StringIO()
+        call_command(
+            'import_asl_video',
+            content_id='welcome.title',
+            source_file=source,
+            stdout=out,
+        )
+        self.assertIn('human_recorded', out.getvalue())
+        record = StaticAslAsset.objects.get(content_id='welcome.title')
+        self.assertEqual(record.origin, StaticAslAsset.ORIGIN_HUMAN_RECORDED)
+        self.assertEqual(record.review_status, StaticAslAsset.REVIEW_REVIEWED)
+        entry = resolve_effective_asset(get_entry('welcome.title'))
+        self.assertTrue(entry['available'])
+        self.assertEqual(entry['review_status'], 'reviewed')
+        self.assertEqual(entry['origin'], 'human_recorded')
+
+        with patch('checkin.asl_assets.generate_avatar') as generate:
+            call_command(
+                'generate_asl_content',
+                id=['welcome.title'],
+                stdout=io.StringIO(),
+            )
+        generate.assert_not_called()
+        response = self.client.get('/api/asl/content/welcome.title/video/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), reviewed)
+
+        with self.assertRaises(ValueError):
+            import_reviewed_video(
+                'welcome.title',
+                source,
+                origin='generated',
+            )
+        with self.assertRaises(ValueError):
+            import_reviewed_video('not-a-content-id', source)
+
+    def test_review_playback_requires_active_recognition_and_does_not_cache(self):
+        recognized = self.recognize().json()
+        payload = {
+            'recognition_id': recognized['recognition_id'],
+            'recognition_token': recognized['recognition_token'],
+        }
+        with patch.dict(os.environ, {'AVATAR_MODE': 'mock', 'SIGN_SPEAK_API_KEY': ''}):
+            mock_response = self.client.post(
+                '/api/asl/review/',
+                payload,
+                content_type='application/json',
+            )
+        self.assertEqual(mock_response.status_code, 503)
+        self.assertIn('practice mode', mock_response.json()['error'])
+
+        video = mp4_bytes() + b'review-playback'
+        with patch.dict(
+            os.environ,
+            {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'},
+        ), patch(
+            'checkin.views.generate_avatar',
+            return_value=self.live_avatar_result(job_id='slggen_review'),
+        ) as generate, patch(
+            'checkin.views.download_avatar_video',
+            return_value=CachedAvatarVideo(data=video, mime_type='video/mp4'),
+        ) as download:
+            response = self.client.post(
+                '/api/asl/review/',
+                payload,
+                content_type='application/json',
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, video)
+        self.assertEqual(response['Content-Type'], 'video/mp4')
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        generate.assert_called_once_with(recognized['text'])
+        download.assert_called_once_with(self.live_avatar_result()['url'])
+        self.assertEqual(CachedAvatarReply.objects.count(), 0)
+        recognition = Recognition.objects.get(pk=recognized['recognition_id'])
+        self.assertIsNone(recognition.consumed_at)
+
+        bad = self.client.post(
+            '/api/asl/review/',
+            {'recognition_id': recognized['recognition_id'], 'recognition_token': 'wrong'},
+            content_type='application/json',
+        )
+        self.assertEqual(bad.status_code, 403)
+        uncertain = self.recognize(scenario='unclear').json()
+        with patch.dict(
+            os.environ,
+            {'AVATAR_MODE': 'live', 'SIGN_SPEAK_API_KEY': 'test-key'},
+        ):
+            unclear = self.client.post(
+                '/api/asl/review/',
+                {
+                    'recognition_id': uncertain['recognition_id'],
+                    'recognition_token': uncertain['recognition_token'],
+                },
+                content_type='application/json',
+            )
+        self.assertEqual(unclear.status_code, 400)
 
 
 class StageWorkflowTests(ApiTestBase):

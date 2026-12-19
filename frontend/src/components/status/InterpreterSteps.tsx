@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Ticket } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { ticketStage } from '../../lib/ticketState';
+import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
 import { CheckIcon, ClockIcon, CircleIcon } from '../ui/icons';
 
 export type StepState = 'done' | 'active' | 'pending';
@@ -10,6 +11,9 @@ export type TrailStep = {
   title: string;
   detail?: string;
   state: StepState;
+  /** Optional static ASL registry IDs for patient-facing playback. */
+  aslId?: string;
+  aslDetailId?: string;
 };
 
 const STATE_WORD: Record<StepState, string> = {
@@ -66,15 +70,18 @@ export function ProgressTrail({ steps, label }: { steps: TrailStep[]; label: str
           </div>
           <div className="min-w-0 flex-1 pb-0.5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <p
-                className={cn(
-                  'text-[15px] font-semibold leading-snug',
-                  step.state === 'pending' ? 'text-ink-secondary' : 'text-ink',
-                )}
-              >
-                <span className="sr-only">{STATE_WORD[step.state]}: </span>
-                {step.title}
-              </p>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <p
+                  className={cn(
+                    'text-[15px] font-semibold leading-snug',
+                    step.state === 'pending' ? 'text-ink-secondary' : 'text-ink',
+                  )}
+                >
+                  <span className="sr-only">{STATE_WORD[step.state]}: </span>
+                  {step.title}
+                </p>
+                {step.aslId && <ASLPlaybackButton contentId={step.aslId} label="ASL" />}
+              </div>
               <span
                 className={cn(
                   'text-xs font-bold uppercase tracking-wide',
@@ -85,7 +92,12 @@ export function ProgressTrail({ steps, label }: { steps: TrailStep[]; label: str
               </span>
             </div>
             {step.detail && (
-              <p className="mt-0.5 text-sm leading-snug text-ink-secondary">{step.detail}</p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="text-sm leading-snug text-ink-secondary">{step.detail}</p>
+                {step.aslDetailId && (
+                  <ASLPlaybackButton contentId={step.aslDetailId} label="ASL" />
+                )}
+              </div>
             )}
           </div>
         </li>
@@ -110,34 +122,53 @@ export function InterpreterSteps({
   const arranged = stage === 'interpreter_arranged' || stage === 'interpreter_connected';
   const connected = stage === 'interpreter_connected';
 
+  const patient = audience === 'patient';
+  const findingDetail = requested
+    ? 'Reception is looking for an interpreter.'
+    : arranged
+      ? 'Reception has arranged an interpreter.'
+      : 'Reception is looking for an interpreter.';
+  const findingDetailId = patient
+    ? requested
+      ? 'interpreter.looking_detail'
+      : arranged
+        ? 'interpreter.arranged_detail'
+        : 'interpreter.looking_detail'
+    : undefined;
+
   const steps: TrailStep[] = [
     {
-      title: audience === 'staff' ? 'Interpreter requested' : 'You asked for an interpreter',
+      title: patient ? 'You asked for an interpreter' : 'Interpreter requested',
       state: 'done',
-      detail:
-        audience === 'staff'
-          ? 'Patient asked for a human ASL interpreter.'
-          : 'Reception has your request for a human ASL interpreter.',
+      detail: patient
+        ? 'Reception has your request for a human ASL interpreter.'
+        : 'Patient asked for a human ASL interpreter.',
+      aslId: patient ? 'interpreter.asked_step' : undefined,
+      aslDetailId: patient ? 'interpreter.asked_detail' : undefined,
     },
     {
       title: 'Finding an interpreter',
       state: requested ? 'active' : 'done',
-      detail: requested
-        ? 'Reception is looking for an interpreter.'
-        : arranged
-          ? 'Reception has arranged an interpreter.'
-          : 'Reception is looking for an interpreter.',
+      detail: findingDetail,
+      aslId: patient ? 'interpreter.finding' : undefined,
+      aslDetailId: findingDetailId,
     },
     {
-      title: audience === 'staff' ? 'Interpreter connected' : 'Interpreter with you',
+      title: patient ? 'Interpreter with you' : 'Interpreter connected',
       state: connected ? 'done' : 'pending',
       detail: connected
-        ? audience === 'staff'
-          ? 'Reception marked the interpreter as connected.'
-          : 'Reception has connected the interpreter with you.'
-        : audience === 'staff'
-          ? 'Reception confirms when the interpreter is with the patient.'
-          : 'Reception will confirm when the interpreter is with you.',
+        ? patient
+          ? 'Reception has connected the interpreter with you.'
+          : 'Reception marked the interpreter as connected.'
+        : patient
+          ? 'Reception will confirm when the interpreter is with you.'
+          : 'Reception confirms when the interpreter is with the patient.',
+      aslId: patient ? 'interpreter.with_you' : undefined,
+      aslDetailId: patient
+        ? connected
+          ? 'interpreter.connected_detail'
+          : 'interpreter.pending_detail'
+        : undefined,
     },
   ];
 

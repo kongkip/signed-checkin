@@ -6,6 +6,7 @@ import {
   type RecognitionResult,
 } from '../../lib/api';
 import { TranslateFlow, type TranslatePhase } from '../translation/TranslateFlow';
+import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
 import { Button } from '../ui/Button';
 import { Stepper } from '../ui/Feedback';
 import { FlowHeading } from '../ui/FlowHeading';
@@ -16,11 +17,13 @@ export function CaptureScreen({
   code,
   onBack,
   onSent,
+  onPhaseChange,
 }: {
   config: AppConfig;
   code: string;
   onBack: () => void;
   onSent: (created: CreatedTicket) => void;
+  onPhaseChange?: (phase: TranslatePhase) => void;
 }) {
   const [phase, setPhase] = useState<TranslatePhase>('capture');
 
@@ -55,6 +58,7 @@ export function CaptureScreen({
             </Button>
           )}
           <FlowHeading level={1}>Sign your request</FlowHeading>
+          <ASLPlaybackButton contentId="instruction.sign_request" />
           {code.trim() && phase === 'capture' && (
             <span className="rounded-full bg-sage px-2.5 py-1 text-xs font-semibold text-ink-secondary">
               Appointment code <span className="font-bold text-ink">{code.trim()}</span>
@@ -71,7 +75,10 @@ export function CaptureScreen({
         config={config}
         submitLabel="Send to reception"
         onSend={send}
-        onPhaseChange={setPhase}
+        onPhaseChange={(next) => {
+          setPhase(next);
+          onPhaseChange?.(next);
+        }}
       />
     </main>
   );
