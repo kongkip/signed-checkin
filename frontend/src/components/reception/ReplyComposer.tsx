@@ -1,6 +1,6 @@
+
 import { useState, type FormEvent } from 'react';
 import { errorMessage, REPLIES, type Ticket } from '../../lib/api';
-import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
 import { Alert, Spinner } from '../ui/Feedback';
 import { Field, textareaClasses } from '../ui/Field';
@@ -8,10 +8,6 @@ import { SendIcon } from '../ui/icons';
 
 const MAX_CUSTOM_REPLY_CHARS = 250;
 
-/**
- * Staff update composer. Sends one of the fixed replies or a custom message.
- * In live avatar mode both fixed and custom updates create a signing avatar video.
- */
 export function ReplyComposer({
   ticket,
   avatarMode,
@@ -26,21 +22,23 @@ export function ReplyComposer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+
   const liveAvatar = avatarMode === 'live';
-  const customText = custom.trim();
-  const replyToSend = selected || customText;
+  const replyToSend = selected || custom.trim();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!replyToSend || busy) return;
+
     setBusy(true);
     setError('');
     setStatus('');
+
     try {
       await onSendReply(ticket.id, replyToSend);
       setSelected('');
       setCustom('');
-      setStatus('Update sent to the patient.');
+      setStatus('Update sent.');
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -51,59 +49,48 @@ export function ReplyComposer({
   return (
     <section
       aria-labelledby="reply-composer-heading"
-      className="rounded-2xl border border-line bg-surface p-4 sm:p-5"
+      className="rounded-xl border border-line bg-surface p-4"
     >
-      <h2 id="reply-composer-heading" className="text-base font-bold text-ink">
-        Send an update
+      <h2
+        id="reply-composer-heading"
+        className="text-base font-bold text-ink"
+      >
+        Reply to patient
       </h2>
-      <p className="mt-1 text-sm leading-snug text-ink-secondary">
-        Choose a fixed update or write a custom message. The patient sees the latest one as their
-        update.
-      </p>
 
-      <form onSubmit={submit} className="mt-4 space-y-4">
-        <fieldset disabled={busy}>
-          <legend className="text-sm font-semibold text-ink">Choose a fixed update</legend>
-          <div className="mt-2 space-y-2">
-            {REPLIES.map((reply, index) => (
-              <label
-                key={reply}
-                className={cn(
-                  'flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 px-3.5 py-2.5 transition-colors',
-                  selected === reply
-                    ? 'border-primary bg-primary-soft'
-                    : 'border-line bg-surface hover:bg-sage-soft',
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`staff-reply-${ticket.id}`}
-                  value={reply}
-                  checked={selected === reply}
-                  onChange={() => {
-                    setSelected(reply);
-                    setCustom('');
-                    setStatus('');
-                  }}
-                  className="h-5 w-5 shrink-0"
-                />
-                <span className="text-[15px] font-medium leading-snug text-ink">
-                  <span className="sr-only">Reply {index + 1}: </span>
-                  {reply}
-                </span>
-              </label>
+      <form onSubmit={submit} className="mt-3 space-y-3">
+        <div>
+          <label
+            htmlFor={`quick-reply-${ticket.id}`}
+            className="sr-only"
+          >
+            Quick reply
+          </label>
+
+          <select
+            id={`quick-reply-${ticket.id}`}
+            value={selected}
+            disabled={busy}
+            onChange={(event) => {
+              setSelected(event.target.value);
+              if (event.target.value) setCustom('');
+              setStatus('');
+            }}
+            className="min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink"
+          >
+            <option value="">Choose a quick reply</option>
+
+            {REPLIES.map((reply) => (
+              <option key={reply} value={reply}>
+                {reply}
+              </option>
             ))}
-          </div>
-        </fieldset>
+          </select>
+        </div>
 
         <Field
           htmlFor={`custom-reply-${ticket.id}`}
-          label="Or write a custom message"
-          hint={
-            liveAvatar
-              ? 'Custom messages are also turned into a signing avatar video in live mode. Use synthetic, non-sensitive wording only.'
-              : 'Custom messages are shown as text only in practice mode.'
-          }
+          label="Custom message"
         >
           <textarea
             id={`custom-reply-${ticket.id}`}
@@ -113,40 +100,49 @@ export function ReplyComposer({
               if (event.target.value) setSelected('');
               setStatus('');
             }}
-            rows={3}
+            rows={2}
             maxLength={MAX_CUSTOM_REPLY_CHARS}
             disabled={busy}
-            placeholder="Type an update for the patient…"
+            placeholder="Write a message..."
             className={textareaClasses}
           />
         </Field>
-
-        <p className="rounded-lg border border-line bg-canvas px-3 py-2.5 text-sm leading-snug text-ink-secondary">
-          {liveAvatar
-            ? 'Sending creates an AI-generated signing avatar video from this message, which may take a moment. Fixed updates reuse a saved video when available; custom messages are generated for this request.'
-            : 'The patient sees this text as their latest update. Practice mode does not create a signing avatar video.'}
-        </p>
 
         {error && (
           <Alert tone="error" live="alert" title="Update not sent">
             {error}
           </Alert>
         )}
+
         {status && (
-          <Alert tone="success" live="status">
+          <p
+            role="status"
+            className="text-sm font-medium text-primary"
+          >
             {status}
-          </Alert>
+          </p>
         )}
 
-        <Button
-          type="submit"
-          size="md"
-          fullWidth
-          disabled={!replyToSend || busy}
-          icon={busy ? <Spinner className="h-4 w-4" /> : <SendIcon className="h-4 w-4" />}
-        >
-          {busy ? (liveAvatar ? 'Creating ASL video…' : 'Sending update…') : 'Send update'}
-        </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-sm text-xs leading-snug text-ink-muted">
+            {liveAvatar
+              ? 'An AI-generated ASL video accompanies the reply. Use made-up, non-sensitive details only.'
+              : 'Practice mode · Text reply only. Use made-up details only.'}
+          </p>
+
+          <Button
+            type="submit"
+            size="md"
+            disabled={!replyToSend || busy}
+            icon={
+              busy
+                ? <Spinner className="h-4 w-4" />
+                : <SendIcon className="h-4 w-4" />
+            }
+          >
+            {busy ? 'Sending...' : 'Send reply'}
+          </Button>
+        </div>
       </form>
     </section>
   );

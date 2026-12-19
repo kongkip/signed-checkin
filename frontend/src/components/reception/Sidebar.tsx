@@ -39,7 +39,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'w-60 shrink-0 flex-col border-r border-line bg-surface',
+        'w-52 min-h-0 shrink-0 flex-col border-r border-line bg-surface',
         className,
       )}
       aria-label="Reception navigation"
@@ -92,7 +92,7 @@ export function Sidebar({
       </nav>
 
       <div className="space-y-3 border-t border-line p-3">
-        <div className="rounded-xl border border-line bg-canvas p-3 text-xs">
+        <div className="rounded-lg bg-canvas p-2.5 text-xs">
           <p className="font-bold uppercase tracking-wider text-ink-muted">Active modes</p>
           <dl className="mt-2 space-y-1.5">
             <div className="flex items-baseline justify-between gap-2">

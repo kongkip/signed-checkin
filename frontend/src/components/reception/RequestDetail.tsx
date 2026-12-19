@@ -26,7 +26,7 @@ import { ReplyComposer } from './ReplyComposer';
 
 export function DetailSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-5 p-5 sm:p-6 lg:p-8" aria-busy="true">
+    <div className="mx-auto w-full max-w-5xl space-y-3 p-4 sm:p-5 lg:p-6" aria-busy="true">
       <span className="sr-only" role="status">
         Loading request…
       </span>
@@ -233,7 +233,6 @@ function PatientRequest({ ticket }: { ticket: Ticket }) {
         <h2 id="patient-request-heading" className="text-base font-bold text-ink">
           Patient request
         </h2>
-        <span className="text-xs font-medium text-ink-muted">{origin.detail}</span>
       </div>
 
       {direct ? (
@@ -255,7 +254,7 @@ function PatientRequest({ ticket }: { ticket: Ticket }) {
             </p>
           </blockquote>
           <p className="mt-2.5 text-sm text-ink-secondary">
-            Confirmed by the patient before sending · {origin.label}
+            Patient-confirmed translation · {origin.label}
           </p>
           {corrected && (
             <Disclosure
@@ -308,7 +307,7 @@ export function RequestDetail({
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-5 p-5 sm:p-6 lg:p-8">
+    <div className="mx-auto w-full max-w-5xl space-y-3 p-4 sm:p-5 lg:p-6">
       <div>
         <Button
           variant="ghost"
@@ -320,13 +319,9 @@ export function RequestDetail({
           {backLabel}
         </Button>
         <h2 className="text-2xl font-bold leading-tight tracking-tight text-ink">
-          Anonymous visitor
+          Request {shortRef(ticket.id)}
         </h2>
         <p className="mt-1.5 text-sm text-ink-secondary">
-          Reference{' '}
-          <span className="font-mono font-semibold tracking-wider text-ink">
-            {shortRef(ticket.id)}
-          </span>
           {ticket.code && (
             <>
               {' '}
@@ -354,10 +349,17 @@ export function RequestDetail({
 
       <PatientRequest ticket={ticket} />
 
-      <StaffThread ticket={ticket} />
+      {(ticket.messages ?? []).length > 0 && (
+  <StaffThread ticket={ticket} />
+)}
 
       {stage !== 'completed' && (
-        <ReplyComposer ticket={ticket} avatarMode={avatarMode} onSendReply={onReply} />
+        <ReplyComposer
+  key={ticket.id}
+  ticket={ticket}
+  avatarMode={avatarMode}
+  onSendReply={onReply}
+/>
       )}
 
       <Disclosure summary="Details & feedback">

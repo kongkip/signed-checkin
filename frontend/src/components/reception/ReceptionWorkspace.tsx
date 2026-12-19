@@ -237,7 +237,7 @@ export function ReceptionWorkspace({
   }
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-canvas">
+    <div className="fixed inset-0 flex overflow-hidden bg-canvas">
       <Announcer announcement={announcement} />
       <Sidebar
         view={view}
@@ -325,7 +325,7 @@ export function ReceptionWorkspace({
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <section
             aria-label={view === 'history' ? 'Completed requests' : 'Requests'}
             className={cn(
@@ -351,7 +351,7 @@ export function ReceptionWorkspace({
           <section
             aria-label="Request details"
             className={cn(
-              'min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas',
+              'min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-canvas',
               !linkedId && 'hidden md:block',
             )}
           >
