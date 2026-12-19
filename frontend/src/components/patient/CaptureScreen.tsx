@@ -40,29 +40,29 @@ export function CaptureScreen({
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pb-56 pt-4 sm:px-6 sm:pb-40 lg:px-8">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
+    <main className="mx-auto w-full max-w-6xl px-4 pb-[calc(var(--interpreter-bar-h,5.5rem)+1.25rem)] pt-2 sm:px-6 lg:px-8">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           {phase === 'capture' && (
             <Button
               variant="ghost"
               size="md"
               onClick={onBack}
               icon={<ArrowLeftIcon className="h-5 w-5" />}
-              className="-ml-2"
+              className="-ml-2 px-2"
             >
               Back
             </Button>
           )}
-          <FlowHeading level={1}>Check in with a video</FlowHeading>
+          <FlowHeading level={1}>Sign your request</FlowHeading>
           {code.trim() && phase === 'capture' && (
-            <p className="text-sm font-medium text-ink-muted">
-              Appointment code: <span className="font-semibold text-ink">{code.trim()}</span>
-            </p>
+            <span className="rounded-full bg-sage px-2.5 py-1 text-xs font-semibold text-ink-secondary">
+              Appointment code <span className="font-bold text-ink">{code.trim()}</span>
+            </span>
           )}
         </div>
         <Stepper
-          steps={['Record', 'Check text', 'Send']}
+          steps={['Capture', 'Review', 'Send']}
           current={phase === 'capture' ? 0 : 1}
           label="Check-in progress"
         />
@@ -72,7 +72,6 @@ export function CaptureScreen({
         submitLabel="Send to reception"
         onSend={send}
         onPhaseChange={setPhase}
-        intro="Record up to 15 seconds, or upload a video in sign language. We’ll turn it into text so you can check it before sending."
       />
     </main>
   );

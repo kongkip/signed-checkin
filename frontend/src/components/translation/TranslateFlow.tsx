@@ -164,7 +164,7 @@ export function TranslateFlow({
   if (phase === 'capture') {
     const liveNotReady = config.recognition_mode === 'live' && !config.live_ready;
     return (
-      <div className="mx-auto w-full max-w-6xl space-y-5">
+      <div className="mx-auto w-full max-w-6xl space-y-3">
         {intro && (
           <p className="max-w-3xl text-lg leading-relaxed text-ink-secondary">{intro}</p>
         )}
@@ -189,7 +189,7 @@ export function TranslateFlow({
             ) : undefined
           }
         >
-          <div className="space-y-2 pt-1">
+          <div className="space-y-2">
             <Button
               size="kiosk"
               fullWidth

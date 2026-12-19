@@ -51,7 +51,7 @@ export function InterpreterBar({
       ref={barRef}
       role="region"
       aria-label="Human interpreter help"
-      className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-amber bg-amber-soft/95 shadow-[0_-4px_20px_rgb(22_33_31/0.14)] backdrop-blur supports-[backdrop-filter]:bg-amber-soft/90"
+      className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-primary/30 bg-primary-soft/95 shadow-[0_-4px_20px_rgb(22_33_31/0.14)] backdrop-blur supports-[backdrop-filter]:bg-primary-soft/90"
     >
       <div className="mx-auto w-full max-w-6xl px-4 py-2 sm:px-6 lg:px-8">
         {error && (
@@ -65,22 +65,22 @@ export function InterpreterBar({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber text-white"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-white"
               aria-hidden="true"
             >
               <HandIcon className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-[15px] font-bold leading-snug text-amber-ink">
+              <p className="text-[15px] font-bold leading-snug text-primary">
                 Need a person instead?
               </p>
-              <p className="text-sm leading-snug text-amber-ink">
+              <p className="text-sm leading-snug text-primary">
                 You can ask for a human ASL interpreter at any time.
               </p>
             </div>
           </div>
           <Button
-            variant="humanSolid"
+            variant="primary"
             size="md"
             onClick={onAction}
             disabled={busy || disabled}

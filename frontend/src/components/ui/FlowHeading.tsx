@@ -19,7 +19,7 @@ export function FlowHeading({
       tabIndex={-1}
       className={cn(
         'scroll-mt-4 font-bold leading-tight tracking-tight text-ink focus:outline-none',
-        level === 2 ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl',
+        'text-2xl sm:text-3xl',
         className,
       )}
     >

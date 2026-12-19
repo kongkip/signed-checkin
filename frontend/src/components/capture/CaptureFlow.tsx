@@ -20,15 +20,17 @@ import { useAnnouncer } from '../../hooks/useAnnouncer';
 import { useCameraRecorder } from '../../hooks/useCameraRecorder';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
 import { Button } from '../ui/Button';
-import { Alert, Announcer, Spinner } from '../ui/Feedback';
+import { Alert, Announcer, Disclosure, Spinner } from '../ui/Feedback';
 import { inputClasses } from '../ui/Field';
 import {
   CameraIcon,
-  CheckIcon,
   FileVideoIcon,
+  HandIcon,
+  SparklesIcon,
   StopIcon,
   TrashIcon,
   UploadIcon,
+  UserIcon,
   VideoIcon,
 } from '../ui/icons';
 
@@ -67,11 +69,11 @@ function validateVideoFile(input: File, maxBytes: number): { file?: File; error?
   return { file: normalized };
 }
 
-function FramingOverlay({ maskId, muted = false }: { maskId: string; muted?: boolean }) {
+function FramingOverlay({ maskId }: { maskId: string }) {
   const stroke = 'var(--color-surface)';
-  const strokeOpacity = muted ? 0.45 : 0.9;
+  const strokeOpacity = 0.9;
   const shade = 'var(--color-ink)';
-  const shadeOpacity = muted ? 0.25 : 0.45;
+  const shadeOpacity = 0.45;
   return (
     <svg
       viewBox="0 0 1280 720"
@@ -83,8 +85,8 @@ function FramingOverlay({ maskId, muted = false }: { maskId: string; muted?: boo
       <defs>
         <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="720">
           <rect width="1280" height="720" fill="white" />
-          <ellipse cx="640" cy="225" rx="150" ry="175" fill="black" />
-          <rect x="330" y="325" width="620" height="370" rx="90" fill="black" />
+          <ellipse cx="640" cy="215" rx="165" ry="180" fill="black" />
+          <rect x="190" y="280" width="900" height="420" rx="110" fill="black" />
         </mask>
       </defs>
       <rect
@@ -96,9 +98,9 @@ function FramingOverlay({ maskId, muted = false }: { maskId: string; muted?: boo
       />
       <ellipse
         cx="640"
-        cy="225"
-        rx="150"
-        ry="175"
+        cy="215"
+        rx="165"
+        ry="180"
         fill="none"
         stroke={stroke}
         strokeOpacity={strokeOpacity}
@@ -106,11 +108,11 @@ function FramingOverlay({ maskId, muted = false }: { maskId: string; muted?: boo
         strokeDasharray="16 12"
       />
       <rect
-        x="330"
-        y="325"
-        width="620"
-        height="370"
-        rx="90"
+        x="190"
+        y="280"
+        width="900"
+        height="420"
+        rx="110"
         fill="none"
         stroke={stroke}
         strokeOpacity={strokeOpacity}
@@ -337,15 +339,10 @@ export function CaptureFlow({
     void startCamera();
   }
 
-  // With a file ready and the camera off, the primary action (translate /
-  // send) sits directly under the preview so it stays above the fixed
-  // interpreter bar at common desktop heights. Secondary actions follow it.
-  const fileReady = !!file && !cameraLive;
-
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(250px,1fr)] lg:items-start">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(250px,1fr)] lg:items-start lg:gap-5">
       <Announcer announcement={announcement} />
-      <div className="min-w-0 space-y-4">
+      <div className="min-w-0 space-y-3">
         <div
           className={cn(
             'relative rounded-2xl transition-shadow',
@@ -439,7 +436,6 @@ export function CaptureFlow({
               </video>
             ) : (
               <div className="relative flex h-full w-full flex-col items-center justify-center p-4 text-center">
-                <FramingOverlay maskId={maskId} muted />
                 <div className="relative z-10 mx-auto max-w-sm">
                   <CameraIcon className="mx-auto h-9 w-9 text-white/85" />
                   <p className="mt-2.5 text-lg font-semibold text-white sm:text-xl">
@@ -485,10 +481,8 @@ export function CaptureFlow({
           </Alert>
         )}
 
-        {fileReady && children}
-
         {state === 'recording' ? (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <Button
               variant="danger"
               size="kiosk"
@@ -499,7 +493,7 @@ export function CaptureFlow({
               Stop recording
             </Button>
             <p className="text-center text-sm text-ink-muted">
-              Recording stops on its own after {maxSeconds} seconds.
+              Stops automatically after {maxSeconds} seconds.
             </p>
           </div>
         ) : cameraLive ? (
@@ -524,41 +518,44 @@ export function CaptureFlow({
                 Cancel camera
               </Button>
             </div>
-            <p className="text-sm leading-snug text-ink-secondary">
-              Check that your face and hands are inside the guide. Then press{' '}
+            <p className="text-center text-sm leading-snug text-ink-secondary">
+              Check the three cues, then press{' '}
               <strong className="font-semibold text-ink">Record</strong>.
             </p>
           </div>
         ) : file ? (
-          <div
-            className={cn(
-              'grid gap-3',
-              supported ? 'sm:grid-cols-2' : 'sm:grid-cols-1',
-            )}
-          >
-            {supported && (
+          <div className="space-y-3">
+            {children}
+            <div
+              className={cn(
+                'grid gap-3',
+                supported ? 'sm:grid-cols-2' : 'sm:grid-cols-1',
+              )}
+            >
+              {supported && (
+                <Button
+                  buttonRef={previewAgainRef}
+                  variant="secondary"
+                  size="kiosk"
+                  fullWidth
+                  disabled={disabled}
+                  onClick={handleRecordAgain}
+                  icon={<VideoIcon className="h-5 w-5" />}
+                >
+                  Retake video
+                </Button>
+              )}
               <Button
-                buttonRef={previewAgainRef}
                 variant="secondary"
                 size="kiosk"
                 fullWidth
                 disabled={disabled}
-                onClick={handleRecordAgain}
-                icon={<VideoIcon className="h-5 w-5" />}
+                onClick={handleRemove}
+                icon={<TrashIcon className="h-5 w-5" />}
               >
-                Record again
+                Remove video
               </Button>
-            )}
-            <Button
-              variant="secondary"
-              size="kiosk"
-              fullWidth
-              disabled={disabled}
-              onClick={handleRemove}
-              icon={<TrashIcon className="h-5 w-5" />}
-            >
-              Remove video
-            </Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -589,86 +586,90 @@ export function CaptureFlow({
               </Button>
             </div>
             <p className="text-sm leading-snug text-ink-muted">
-              Record up to {maxSeconds} seconds, or upload an MP4, WebM or MOV file up to {maxMb}{' '}
-              MB. On a computer, you can also drag a file onto the video box.
+              Record up to {maxSeconds} seconds, or upload an MP4, WebM or MOV up to {maxMb} MB.
+              You can also drag a file onto the video box.
             </p>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void handleYouTubeImport();
-              }}
-              className="space-y-2 rounded-2xl border border-line bg-surface p-4"
-            >
-              <label
-                htmlFor={youtubeInputId}
-                className="block text-[15px] font-semibold text-ink"
-              >
-                Or paste a YouTube link
-              </label>
-              <p id={youtubeHintId} className="text-sm leading-snug text-ink-muted">
-                We download a temporary copy (up to {youtubeLimit} seconds) so you can check it,
-                then delete it. Only public YouTube videos work.
-              </p>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id={youtubeInputId}
-                  type="url"
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="https://www.youtube.com/watch?v=…"
-                  value={youtubeUrl}
-                  onChange={(event) => setYoutubeUrl(event.target.value)}
-                  disabled={disabled || youtubeBusy}
-                  aria-describedby={youtubeHintId}
-                  className={cn(inputClasses, 'min-h-12 flex-1')}
-                />
-                <Button
-                  type="submit"
-                  variant="secondary"
-                  size="kiosk"
-                  disabled={!youtubeUrl.trim() || youtubeBusy || disabled}
-                  icon={
-                    youtubeBusy ? <Spinner className="h-5 w-5" /> : <VideoIcon className="h-5 w-5" />
-                  }
-                >
-                  {youtubeBusy ? 'Downloading…' : 'Use link'}
-                </Button>
-              </div>
-              {youtubeBusy && (
-                <p role="status" className="text-sm font-medium text-ink-secondary">
-                  Downloading a temporary copy from YouTube…
-                </p>
-              )}
-            </form>
           </div>
         )}
 
-        {!fileReady && children}
       </div>
 
-      <aside className="space-y-4">
-        <div className="rounded-2xl border border-line bg-surface p-5">
-          <p className="text-base font-bold text-ink">Keep in view</p>
-          <ul className="mt-3 space-y-2.5 text-[15px] leading-snug text-ink-secondary">
-            <li className="flex gap-2.5">
-              <CheckIcon className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              <span>Face and head inside the oval</span>
-            </li>
-            <li className="flex gap-2.5">
-              <CheckIcon className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              <span>Hands inside the large frame</span>
-            </li>
-            <li className="flex gap-2.5">
-              <CheckIcon className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              <span>Upper body visible, facing the camera</span>
-            </li>
+      <aside className="space-y-3">
+        <div className="rounded-2xl border border-line bg-surface p-4">
+          <p className="text-sm font-bold text-ink">Keep in view</p>
+          <ul className="mt-2.5 grid grid-cols-3 gap-2">
+            {[
+              { label: 'Face visible', icon: <UserIcon className="h-4 w-4" /> },
+              { label: 'Hands in view', icon: <HandIcon className="h-4 w-4" /> },
+              { label: 'Good lighting', icon: <SparklesIcon className="h-4 w-4" /> },
+            ].map((cue) => (
+              <li
+                key={cue.label}
+                className="flex flex-col items-center gap-1.5 rounded-xl bg-sage-soft px-2 py-2.5 text-center"
+              >
+                <span
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-soft text-primary"
+                  aria-hidden="true"
+                >
+                  {cue.icon}
+                </span>
+                <span className="text-xs font-semibold leading-tight text-ink-secondary">
+                  {cue.label}
+                </span>
+              </li>
+            ))}
           </ul>
-          <p className="mt-4 border-t border-line pt-3 text-sm leading-relaxed text-ink-muted">
-            Sit a little back so your hands stay in the picture. Good light helps.
-          </p>
         </div>
+
         {asideExtra}
+
+        <Disclosure summary="Import from YouTube">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleYouTubeImport();
+            }}
+            className="space-y-2"
+          >
+            <label htmlFor={youtubeInputId} className="block text-sm font-semibold text-ink">
+              YouTube link
+            </label>
+            <p id={youtubeHintId} className="text-sm leading-snug text-ink-muted">
+              Public videos only, up to {youtubeLimit} seconds. We delete the temporary copy after
+              you check it.
+            </p>
+            <input
+              id={youtubeInputId}
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://www.youtube.com/watch?v=…"
+              value={youtubeUrl}
+              onChange={(event) => setYoutubeUrl(event.target.value)}
+              disabled={disabled || youtubeBusy || cameraLive}
+              aria-describedby={youtubeHintId}
+              className={cn(inputClasses, 'min-h-11')}
+            />
+            <Button
+              type="submit"
+              variant="secondary"
+              size="md"
+              fullWidth
+              disabled={!youtubeUrl.trim() || youtubeBusy || disabled || cameraLive}
+              icon={
+                youtubeBusy ? <Spinner className="h-4 w-4" /> : <VideoIcon className="h-4 w-4" />
+              }
+            >
+              {youtubeBusy ? 'Downloading…' : 'Use link'}
+            </Button>
+            {youtubeBusy && (
+              <p role="status" className="text-sm font-medium text-ink-secondary">
+                Downloading a temporary copy from YouTube…
+              </p>
+            )}
+          </form>
+        </Disclosure>
       </aside>
     </div>
   );

@@ -1,30 +1,32 @@
 import { cn } from '../../lib/cn';
 
+type BrandSize = 'sm' | 'md' | 'lg';
+
 export function BrandMark({
   className,
   size = 'md',
 }: {
   className?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: BrandSize;
 }) {
-  const dimension = size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9';
+  const dimension = {
+    sm: 'h-8 w-8',
+    md: 'h-10 w-10',
+    lg: 'h-12 w-12',
+  }[size];
+
   return (
-    <svg
-      viewBox="0 0 32 32"
-      className={cn(dimension, 'shrink-0', className)}
+    <img
+      src={"/branding/logo-icon.png"}
+      alt=""
       aria-hidden="true"
-      focusable="false"
-    >
-      <rect width="32" height="32" rx="9" fill="var(--color-primary)" />
-      <path
-        d="M9 16.6l4.6 4.6L23.2 11"
-        fill="none"
-        stroke="var(--color-surface)"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+      draggable={false}
+      className={cn(
+        dimension,
+        'shrink-0 object-contain',
+        className,
+      )}
+    />
   );
 }
 
@@ -33,24 +35,33 @@ export function Brand({
   subtitle,
   className,
 }: {
-  size?: 'sm' | 'md' | 'lg';
+  size?: BrandSize;
   subtitle?: string;
   className?: string;
 }) {
+  const dimension = {
+    sm: 'h-8',
+    md: 'h-10',
+    lg: 'h-12',
+  }[size];
+
   return (
-    <span className={cn('inline-flex items-center gap-2.5', className)}>
-      <BrandMark size={size} />
-      <span className="flex flex-col leading-tight">
-        <span
-          className={cn(
-            'font-bold tracking-tight text-ink',
-            size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-base' : 'text-lg',
-          )}
-        >
-          Signed Check-In
+    <span className={cn('inline-flex flex-col', className)}>
+      <img
+        src={"/branding/logo.png"}
+        alt="Signed Check-In"
+        draggable={false}
+        className={cn(
+          dimension,
+          'w-auto max-w-full object-contain',
+        )}
+      />
+
+      {subtitle && (
+        <span className="mt-1 text-[13px] font-medium text-ink-muted">
+          {subtitle}
         </span>
-        {subtitle && <span className="text-[13px] font-medium text-ink-muted">{subtitle}</span>}
-      </span>
+      )}
     </span>
   );
 }

@@ -7,15 +7,11 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Alert, Disclosure, StatusChip, Spinner } from '../ui/Feedback';
 import { Field, inputClasses } from '../ui/Field';
-import {
-  CameraIcon,
-  HandIcon,
-  ShieldIcon,
-  VideoIcon,
-} from '../ui/icons';
+import { HandIcon, ShieldIcon, VideoIcon } from '../ui/icons';
+import { Brand } from '../ui/Brand';
 
 const OPTION_BASE =
-  'group flex w-full items-center gap-4 rounded-2xl p-5 text-left transition-colors duration-150 disabled:cursor-not-allowed sm:p-6';
+  'group flex w-full items-center gap-4 rounded-2xl p-4 text-left transition-colors duration-150 disabled:cursor-not-allowed sm:p-5';
 
 export function WelcomeScreen({
   config,
@@ -47,89 +43,34 @@ export function WelcomeScreen({
   const practice = config.recognition_mode === 'mock';
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-6 pt-4 sm:px-6 sm:pb-8 lg:px-8">
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusChip tone="neutral" icon={<HandIcon className="h-3.5 w-3.5" />}>
-            ASL · American Sign Language
-          </StatusChip>
-          <StatusChip tone={practice ? 'neutral' : 'info'}>
-            {practice ? 'Practice mode · no AI' : 'Live AI translation'}
-          </StatusChip>
-        </div>
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-5 pt-4 sm:px-6 sm:pb-6 lg:px-8">
+      <div className="flex items-start justify-between gap-4">
+        <Brand size="sm" />
+        <StatusChip tone={practice ? 'neutral' : 'info'}>
+          {practice ? 'Practice mode' : 'Live AI'}
+        </StatusChip>
+      </div>
+
+      <div className="mt-5 max-w-2xl space-y-1.5">
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className="text-balance text-4xl font-bold leading-[1.08] tracking-tight text-ink focus:outline-none sm:text-5xl"
+          className="text-balance text-3xl font-bold leading-[1.1] tracking-tight text-ink focus:outline-none sm:text-4xl"
         >
-          Welcome. Check in with ASL.
+          Welcome to the clinic.
         </h1>
-        <p className="max-w-2xl text-lg leading-relaxed text-ink-secondary sm:text-xl">
-          Record or upload a short video in sign language. Check the text before anything goes to
-          reception. A human interpreter is always available.
+        <p className="text-lg leading-snug text-ink-secondary">
+          How would you like to check in?
         </p>
       </div>
 
       {directError && (
-        <Alert tone="error" live="alert" title="Request not sent" className="mt-5">
+        <Alert tone="error" live="alert" title="Request not sent" className="mt-4">
           {directError}
         </Alert>
       )}
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={onStartVideo}
-          disabled={directBusy}
-          className={cn(
-            OPTION_BASE,
-            'min-h-32 bg-primary text-white hover:bg-primary-hover disabled:border disabled:border-line disabled:bg-sage disabled:text-ink-secondary',
-          )}
-        >
-          <span className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-white/15">
-            <VideoIcon className="h-6 w-6" />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-xl font-bold leading-snug">Check in with a video</span>
-            <span className="mt-1 block text-[15px] leading-snug text-white/85">
-              Record or upload a short video, check the text, then send it.
-            </span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onRequestInterpreter}
-          disabled={directBusy}
-          className={cn(
-            OPTION_BASE,
-            'min-h-32 border-2 border-amber bg-amber-soft text-amber-ink hover:bg-amber hover:text-white disabled:border-line disabled:bg-canvas disabled:text-ink-muted',
-          )}
-        >
-          <span
-            className={cn(
-              'flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-amber text-white',
-              'group-disabled:bg-line-strong',
-            )}
-          >
-            {directBusy ? (
-              <Spinner className="h-6 w-6" />
-            ) : (
-              <HandIcon className="h-6 w-6" />
-            )}
-          </span>
-          <span className="min-w-0">
-            <span className="block text-xl font-bold leading-snug">
-              {directBusy ? 'Asking reception…' : 'I need an ASL interpreter'}
-            </span>
-            <span className="mt-1 block text-[15px] leading-snug opacity-90">
-              Skip the video. Ask reception for a human interpreter now.
-            </span>
-          </span>
-        </button>
-      </div>
-
-      <div className="mt-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
+      <div className="mt-5 rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <label className="flex min-h-12 cursor-pointer items-start gap-3">
           <input
             ref={consentRef}
@@ -156,7 +97,51 @@ export function WelcomeScreen({
         )}
       </div>
 
-      <div className="mt-4">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={onStartVideo}
+          disabled={directBusy}
+          className={cn(
+            OPTION_BASE,
+            'min-h-28 border-2 border-primary bg-primary text-white hover:bg-primary-hover disabled:border-line disabled:bg-sage disabled:text-ink-secondary sm:min-h-32',
+          )}
+        >
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/15">
+            <VideoIcon className="h-7 w-7" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-xl font-bold leading-snug">Check in with ASL</span>
+            <span className="mt-1 block text-sm leading-snug text-white/85">
+              Record or upload a video
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onRequestInterpreter}
+          disabled={directBusy}
+          className={cn(
+            OPTION_BASE,
+            'min-h-28 border-2 border-primary/40 bg-primary-soft text-ink hover:border-primary hover:bg-primary hover:text-white disabled:border-line disabled:bg-canvas disabled:text-ink-muted sm:min-h-32',
+          )}
+        >
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary group-hover:bg-white/15 group-hover:text-white group-disabled:bg-line group-disabled:text-ink-muted">
+            {directBusy ? <Spinner className="h-7 w-7" /> : <HandIcon className="h-7 w-7" />}
+          </span>
+          <span className="min-w-0">
+            <span className="block text-xl font-bold leading-snug">
+              {directBusy ? 'Asking…' : 'Request an interpreter'}
+            </span>
+            <span className="mt-1 block text-sm leading-snug text-ink-secondary group-hover:text-white/85 group-disabled:text-ink-muted">
+              Connect with reception
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <div className="mt-3">
         <Disclosure
           summary={
             <span>
@@ -188,8 +173,8 @@ export function WelcomeScreen({
         </Disclosure>
       </div>
 
-      <footer className="mt-auto pt-8">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
+      <footer className="mt-auto pt-5 sm:pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
           <Button
             variant="ghost"
             size="md"
