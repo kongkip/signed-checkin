@@ -35,12 +35,12 @@ export function RequestTracker({ ticket }: { ticket: Ticket }) {
   return (
     <section
       aria-labelledby="tracker-heading"
-      className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
+      className="rounded-2xl border border-line bg-surface p-4 shadow-sm"
     >
-      <h2 id="tracker-heading" className="text-lg font-bold leading-snug text-ink">
+      <h2 id="tracker-heading" className="text-base font-bold leading-snug text-ink">
         Progress
       </h2>
-      <div className="mt-4">
+      <div className="mt-3">
         <ProgressTrail steps={steps} label="Request progress" />
       </div>
     </section>

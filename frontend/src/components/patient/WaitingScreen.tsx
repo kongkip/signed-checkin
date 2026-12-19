@@ -13,7 +13,6 @@ import { Dialog } from '../ui/Dialog';
 import { Alert, Disclosure, StatusChip } from '../ui/Feedback';
 import { CheckCircleIcon, HandIcon } from '../ui/icons';
 import { FeedbackDisclosure } from './FeedbackDisclosure';
-import { MessageThread } from './MessageThread';
 import { PatientReplyComposer } from './PatientReplyComposer';
 import { ReceptionUpdate } from './ReceptionUpdate';
 import { RequestTracker } from './RequestTracker';
@@ -22,18 +21,20 @@ function CompletePanel() {
   return (
     <section
       aria-labelledby="complete-heading"
-      className="rounded-2xl border border-success/30 bg-success-soft p-5 shadow-sm sm:p-6"
+      className="rounded-2xl border border-success/30 bg-success-soft p-4 shadow-sm"
     >
-      <span
-        className="flex h-11 w-11 items-center justify-center rounded-full bg-success text-white"
-        aria-hidden="true"
-      >
-        <CheckCircleIcon className="h-6 w-6" />
-      </span>
-      <h2 id="complete-heading" className="mt-3 text-xl font-bold leading-snug text-success-ink">
-        You’re all set
-      </h2>
-      <p className="mt-1.5 text-[15px] leading-relaxed text-ink-secondary">
+      <div className="flex items-center gap-2.5">
+        <span
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-success text-white"
+          aria-hidden="true"
+        >
+          <CheckCircleIcon className="h-5 w-5" />
+        </span>
+        <h2 id="complete-heading" className="text-base font-bold leading-snug text-success-ink">
+          You’re all set
+        </h2>
+      </div>
+      <p className="mt-2 text-sm leading-snug text-ink-secondary">
         Reception marked this request as complete. If you still need help, ask for an interpreter
         below or start a new check-in.
       </p>
@@ -45,7 +46,7 @@ function WhatYouSent({ ticket }: { ticket: Ticket }) {
   const direct = ticket.mode === 'human';
   const corrected = !direct && !!ticket.original_text && ticket.original_text !== ticket.text;
   return (
-    <Disclosure summary="What you sent">
+    <Disclosure summary="Submitted request">
       <div className="space-y-3 text-[15px] leading-relaxed">
         {direct ? (
           <>
@@ -62,7 +63,7 @@ function WhatYouSent({ ticket }: { ticket: Ticket }) {
               <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 Confirmed message
               </p>
-              <p className="mt-1 whitespace-pre-line text-lg font-semibold leading-snug text-ink">
+              <p className="mt-1 whitespace-pre-line break-words text-base font-semibold leading-snug text-ink">
                 {ticket.text}
               </p>
             </div>
@@ -130,10 +131,12 @@ export function WaitingScreen({
   const hasStaffReply = latestStaffMessage(ticket) !== null;
   const statusLabel =
     stage === 'completed'
-      ? 'This request is complete'
+      ? 'Complete'
       : hasStaffReply
         ? 'Reception replied'
-        : 'Request received';
+        : interpreterFlow
+          ? 'Interpreter requested'
+          : 'Request received';
   const feedRef = useRef<HTMLDivElement>(null);
   const firstFeedScroll = useRef(true);
   const stickToBottom = useRef(false);
@@ -147,8 +150,8 @@ export function WaitingScreen({
     return () => window.clearTimeout(id);
   }, [notice, onNotice]);
 
-  // On the app-style waiting layout the update + conversation pane scrolls
-  // inside the viewport; keep the newest message in view as replies arrive.
+  // On the app-style waiting layout the conversation pane scrolls inside the
+  // viewport; keep the newest message in view as replies arrive.
   useEffect(() => {
     const element = feedRef.current;
     if (!element) return;
@@ -181,44 +184,25 @@ export function WaitingScreen({
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-56 pt-4 sm:px-6 sm:pb-44 md:min-h-0 md:pb-[calc(var(--interpreter-bar-h,4.75rem)+1rem)] lg:px-8">
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-56 pt-3 sm:px-6 sm:pb-44 md:min-h-0 md:pb-[calc(var(--interpreter-bar-h,4.75rem)+1rem)] lg:px-8">
       <div className="shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-            <Brand size="sm" />
-            <span
-              className="inline-flex"
-              title="This page updates on its own. Keep it open to see reception’s reply."
-            >
-              <StatusChip
-                tone={stage === 'completed' || hasStaffReply ? 'success' : 'info'}
-                icon={<CheckCircleIcon className="h-4 w-4" />}
-              >
-                {statusLabel}
-              </StatusChip>
-            </span>
-            <p className="text-xs font-medium text-ink-secondary">
-              Reference{' '}
-              <span className="font-mono font-bold tracking-wider text-ink">{reference}</span>
-            </p>
-            <p className="hidden text-xs leading-snug text-ink-muted xl:inline">
-              This page updates on its own. Keep it open to see reception’s reply.
-            </p>
-          </div>
-          <button
-            type="button"
+        <div className="flex items-center justify-between gap-3">
+          <Brand size="sm" />
+          <Button
+            variant="ghost"
+            size="md"
             onClick={() => setConfirmOpen(true)}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-primary underline decoration-line-strong underline-offset-4 hover:text-primary-hover"
+            className="shrink-0 px-2 underline decoration-line-strong underline-offset-4"
           >
             Start a new check-in
-          </button>
+          </Button>
         </div>
         <h1 className="sr-only">
           {stage === 'completed' ? 'This request is complete' : 'Request received'}
         </h1>
 
         {(sessionExpired || pollError || notice) && (
-          <div className="mt-3 space-y-3">
+          <div className="mt-3 space-y-2">
             {sessionExpired && (
               <Alert tone="warning" title="This patient session has ended.">
                 You can still read this page, but you can’t send new replies or feedback. Start a
@@ -239,67 +223,87 @@ export function WaitingScreen({
         )}
       </div>
 
-      <div className="mt-4 grid gap-5 md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:grid-rows-[minmax(0,1fr)]">
-        <div className="flex min-h-0 min-w-0 flex-col gap-4">
-          <div className="scrollbar-none space-y-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain">
-            {stage === 'completed' ? (
-              <CompletePanel />
-            ) : interpreterFlow ? (
-              <section
-                aria-labelledby="tracker-heading"
-                className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
-              >
-                <div className="flex items-center gap-2">
-                  <HandIcon className="h-5 w-5 text-amber" />
-                  <h2 id="tracker-heading" className="text-lg font-bold leading-snug text-ink">
-                    Interpreter request
-                  </h2>
-                </div>
-                <div className="mt-4">
-                  <InterpreterSteps ticket={ticket} audience="patient" />
-                </div>
-              </section>
-            ) : (
-              <RequestTracker ticket={ticket} />
-            )}
-
-            <WhatYouSent ticket={ticket} />
-          </div>
-        </div>
-
-        <div className="flex min-h-0 min-w-0 flex-col gap-5">
-          <div
-            ref={feedRef}
-            onScroll={handleFeedScroll}
-            className="scrollbar-none space-y-5 md:min-h-[40dvh] md:flex-1 md:overflow-y-auto md:overscroll-contain"
+      <div className="mt-3 grid gap-3 md:min-h-0 md:flex-1 md:grid-cols-[minmax(230px,280px)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-4">
+        <aside
+          aria-label="Request details"
+          className="scrollbar-none flex min-h-0 min-w-0 flex-col gap-3 md:overflow-y-auto md:overscroll-contain"
+        >
+          <section
+            aria-labelledby="reference-heading"
+            className="rounded-2xl border border-line bg-surface p-4 shadow-sm"
           >
-            <ReceptionUpdate
-              ticket={ticket}
-              patientToken={patientToken}
-              sessionExpired={sessionExpired}
-            />
-            <FeedbackDisclosure
-              ticket={ticket}
-              patientToken={patientToken}
-              sessionExpired={sessionExpired}
-              onRefresh={onRefresh}
-              onExpired={onExpired}
-            />
-            <MessageThread ticket={ticket} />
-          </div>
-          {!sessionExpired && (
-            <div className="scrollbar-none shrink-0 md:max-h-[30dvh] md:overflow-y-auto">
-              <PatientReplyComposer
-                config={config}
-                ticket={ticket}
-                patientToken={patientToken}
-                onTicket={onTicket}
-                onNotice={onNotice}
-                onExpired={onExpired}
-                onEscalate={onEscalate}
-              />
+            <p
+              id="reference-heading"
+              className="text-xs font-bold uppercase tracking-wider text-ink-muted"
+            >
+              Reference
+            </p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="font-mono text-base font-bold tracking-wider text-ink">{reference}</p>
+              <StatusChip
+                tone={stage === 'completed' || hasStaffReply ? 'success' : 'info'}
+                icon={<CheckCircleIcon className="h-3.5 w-3.5" />}
+              >
+                {statusLabel}
+              </StatusChip>
             </div>
+            <p className="mt-2 text-xs leading-snug text-ink-muted">
+              This page updates on its own. Keep it open for reception’s reply.
+            </p>
+          </section>
+
+          {stage === 'completed' ? (
+            <CompletePanel />
+          ) : interpreterFlow ? (
+            <section
+              aria-labelledby="tracker-heading"
+              className="rounded-2xl border border-line bg-surface p-4 shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <HandIcon className="h-4 w-4 text-primary" aria-hidden="true" />
+                <h2 id="tracker-heading" className="text-base font-bold leading-snug text-ink">
+                  Interpreter request
+                </h2>
+              </div>
+              <div className="mt-3">
+                <InterpreterSteps ticket={ticket} audience="patient" />
+              </div>
+            </section>
+          ) : (
+            <RequestTracker ticket={ticket} />
           )}
+
+          <WhatYouSent ticket={ticket} />
+          <FeedbackDisclosure
+            ticket={ticket}
+            patientToken={patientToken}
+            sessionExpired={sessionExpired}
+            onRefresh={onRefresh}
+            onExpired={onExpired}
+          />
+        </aside>
+
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <ReceptionUpdate
+            ticket={ticket}
+            patientToken={patientToken}
+            sessionExpired={sessionExpired}
+            feedRef={feedRef}
+            onFeedScroll={handleFeedScroll}
+            footer={
+              !sessionExpired ? (
+                <PatientReplyComposer
+                  config={config}
+                  ticket={ticket}
+                  patientToken={patientToken}
+                  onTicket={onTicket}
+                  onNotice={onNotice}
+                  onExpired={onExpired}
+                  onEscalate={onEscalate}
+                />
+              ) : undefined
+            }
+          />
         </div>
       </div>
 
