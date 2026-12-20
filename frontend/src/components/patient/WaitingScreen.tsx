@@ -6,8 +6,7 @@ import {
   latestStaffMessage,
   ticketStage,
 } from '../../lib/ticketState';
-import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
-import { ASLText } from '../asl/ASLText';
+import { ASLTrigger } from '../asl/ASLTrigger';
 import { InterpreterSteps } from '../status/InterpreterSteps';
 import { Alert, Disclosure, StatusChip } from '../ui/Feedback';
 import { CheckCircleIcon, HandIcon } from '../ui/icons';
@@ -45,17 +44,17 @@ function CompletePanel() {
         <h2 id="complete-heading" className="text-base font-bold leading-snug text-success-ink">
           You’re all set
         </h2>
-        <ASLPlaybackButton contentId="status.all_set" label="ASL" />
+        <ASLTrigger
+          contentIds={['status.all_set', 'status.complete_detail']}
+          sectionTitle="You’re all set"
+          contextLabel="Request complete"
+          tooltipSide="bottom"
+        />
       </div>
-      <ASLText
-        contentId="status.complete_detail"
-        as="p"
-        className="mt-2"
-        textClassName="text-sm leading-snug text-ink-secondary"
-      >
+      <p className="mt-2 text-sm leading-snug text-ink-secondary">
         Reception marked this request as complete. If you still need help, ask for an interpreter
         below or start a new check-in.
-      </ASLText>
+      </p>
     </section>
   );
 }
@@ -213,24 +212,34 @@ export function WaitingScreen({
               <Alert
                 tone="warning"
                 title={
-                  <ASLText contentId="error.session_ended" as="span">
+                  <span className="inline-flex flex-wrap items-center gap-2">
                     This patient session has ended.
-                  </ASLText>
+                    <ASLTrigger
+                      contentIds={['error.session_ended', 'error.session_ended_detail']}
+                      sectionTitle="Session ended"
+                      contextLabel="Patient session ended"
+                    />
+                  </span>
                 }
               >
-                <ASLText contentId="error.session_ended_detail" as="span">
+                <span>
                   You can still read this page, but you can’t send new replies or feedback. Start a
                   new check-in to contact reception again.
-                </ASLText>
+                </span>
               </Alert>
             )}
             {pollError && (
               <Alert
                 tone="warning"
                 title={
-                  <ASLText contentId="status.updates_paused" as="span">
+                  <span className="inline-flex flex-wrap items-center gap-2">
                     Updates paused
-                  </ASLText>
+                    <ASLTrigger
+                      contentId="status.updates_paused"
+                      sectionTitle="Updates paused"
+                      contextLabel="Updates paused notice"
+                    />
+                  </span>
                 }
               >
                 {pollError}
@@ -239,9 +248,14 @@ export function WaitingScreen({
             {notice && (
               <Alert tone="success" live="status">
                 {noticeAslId ? (
-                  <ASLText contentId={noticeAslId} as="span" textClassName="font-semibold">
+                  <span className="inline-flex flex-wrap items-center gap-2 font-semibold">
                     {notice}
-                  </ASLText>
+                    <ASLTrigger
+                      contentId={noticeAslId}
+                      sectionTitle="Update"
+                      contextLabel="Check-in update notice"
+                    />
+                  </span>
                 ) : (
                   notice
                 )}
@@ -275,17 +289,21 @@ export function WaitingScreen({
                 >
                   {statusLabel}
                 </StatusChip>
-                {statusAslId && <ASLPlaybackButton contentId={statusAslId} label="ASL" />}
+                <ASLTrigger
+                  contentIds={
+                    statusAslId
+                      ? [statusAslId, 'instruction.waiting_updates']
+                      : ['instruction.waiting_updates']
+                  }
+                  sectionTitle="Request status"
+                  contextLabel="Request status and automatic updates"
+                  tooltipSide="bottom"
+                />
               </div>
             </div>
-            <ASLText
-              contentId="instruction.waiting_updates"
-              as="p"
-              className="mt-2"
-              textClassName="text-xs leading-snug text-ink-muted"
-            >
+            <p className="mt-2 text-xs leading-snug text-ink-muted">
               This page updates on its own. Keep it open for reception’s reply.
-            </ASLText>
+            </p>
           </section>
 
           {stage === 'completed' ? (
@@ -293,14 +311,19 @@ export function WaitingScreen({
           ) : interpreterFlow ? (
             <section
               aria-labelledby="tracker-heading"
-              className="rounded-2xl border border-line bg-surface p-4 shadow-sm"
+              className="rounded-2xl border border-amber/40 bg-surface p-4 shadow-sm"
             >
               <div className="flex flex-wrap items-center gap-2">
-                <HandIcon className="h-4 w-4 text-primary" aria-hidden="true" />
+                <HandIcon className="h-4 w-4 text-amber-ink" aria-hidden="true" />
                 <h2 id="tracker-heading" className="text-base font-bold leading-snug text-ink">
                   Interpreter request
                 </h2>
-                <ASLPlaybackButton contentId="interpreter.request_title" label="ASL" />
+                <ASLTrigger
+                  contentIds={['interpreter.request_title', 'interpreter.requested_detail']}
+                  sectionTitle="Interpreter request"
+                  contextLabel="Human interpreter request"
+                  tooltipSide="bottom"
+                />
               </div>
               <div className="mt-3">
                 <InterpreterSteps ticket={ticket} audience="patient" />

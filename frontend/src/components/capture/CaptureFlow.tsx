@@ -20,7 +20,7 @@ import { useAnnouncer } from '../../hooks/useAnnouncer';
 import { useCameraRecorder } from '../../hooks/useCameraRecorder';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
 import { useExclusiveVideo } from '../asl/ASLProvider';
-import { ASLText } from '../asl/ASLText';
+import { ASLTrigger } from '../asl/ASLTrigger';
 import { Button } from '../ui/Button';
 import { Alert, Announcer, Disclosure, Spinner } from '../ui/Feedback';
 import { inputClasses } from '../ui/Field';
@@ -357,7 +357,10 @@ export function CaptureFlow({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
-          <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-ink text-white">
+          <div
+            data-asl-avoid="true"
+            className="relative aspect-video w-full overflow-hidden rounded-2xl bg-ink text-white"
+          >
             {cameraLive ? (
               <>
                 <video
@@ -486,12 +489,14 @@ export function CaptureFlow({
             tone="error"
             live="alert"
             title={
-              <ASLText
-                contentId={clientError ? 'error.video_not_added' : 'error.camera_unavailable'}
-                as="span"
-              >
+              <span className="inline-flex flex-wrap items-center gap-2">
                 {errorTitle}
-              </ASLText>
+                <ASLTrigger
+                  contentId={clientError ? 'error.video_not_added' : 'error.camera_unavailable'}
+                  sectionTitle={errorTitle}
+                  contextLabel={`${errorTitle} error`}
+                />
+              </span>
             }
           >
             {shownError}

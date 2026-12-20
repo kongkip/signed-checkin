@@ -121,6 +121,38 @@ export const SendIcon = makeIcon(
 
 export const PlayIcon = makeIcon(<path d="M7 4.5v15l12-7.5Z" />);
 
+export const PauseIcon = makeIcon(
+  <>
+    <rect x="6.5" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none" />
+    <rect x="14" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none" />
+  </>,
+);
+
+export const ReplayIcon = makeIcon(
+  <>
+    <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5" />
+    <path d="M4 4v4.5h4.5" />
+  </>,
+);
+
+export const ExpandIcon = makeIcon(
+  <>
+    <path d="M9 4H4v5" />
+    <path d="m4 4 6 6" />
+    <path d="M15 20h5v-5" />
+    <path d="m20 20-6-6" />
+  </>,
+);
+
+export const ShrinkIcon = makeIcon(
+  <>
+    <path d="M4 9h5V4" />
+    <path d="m9 9-5-5" />
+    <path d="M20 15h-5v5" />
+    <path d="m15 15 5 5" />
+  </>,
+);
+
 export const LogOutIcon = makeIcon(
   <>
     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

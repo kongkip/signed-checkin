@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { IconButton } from './Button';
 import { XIcon } from './icons';
-import { ASLPlayerContent, ASLSurfaceProvider, ASLWorkspace, useASL } from '../asl';
+import { ASLPlayerOverlay, ASLWorkspace, useASL } from '../asl';
 import { cn } from '../../lib/cn';
 
 type CommonProps = {
@@ -112,7 +112,7 @@ function DialogPanel({
           </h2>
           {titleAccessory}
         </div>
-        <DialogPlayer surface={`dialog:${surfaceId}`} />
+        <ASLPlayerOverlay surface={`dialog:${surfaceId}`} variant="dialog" />
         <div
           className={cn(
             'mt-2 min-h-0 flex-1 overflow-y-auto',
@@ -131,17 +131,6 @@ function DialogPanel({
   );
 }
 
-
-/** Hosts ASL playback inside a modal dialog without covering its footer actions. */
-function DialogPlayer({ surface }: { surface: string }) {
-  const { active } = useASL();
-  if (active?.selection.surface !== surface) return null;
-  return (
-    <div className="mt-2 shrink-0">
-      <ASLPlayerContent variant="slot" />
-    </div>
-  );
-}
 
 /** Large sheet-style modal, full screen on mobile. Used for the ASL reply flow. */
 export function Sheet({

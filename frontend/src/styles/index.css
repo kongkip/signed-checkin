@@ -140,6 +140,54 @@ body.modal-open {
   overflow: hidden;
 }
 
+
+/* Two-hand ASL trigger: brief subtle scale on first display, never during playback. */
+@keyframes asl-icon-intro {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.asl-trigger-icon {
+  animation: asl-icon-intro 1.2s ease-in-out 2;
+}
+
+[data-asl-trigger][data-playing='true'] .asl-trigger-icon {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asl-trigger-icon {
+    animation: none;
+  }
+}
+
+/* Fullscreen ASL stage keeps controls below the signer, away from face and hands. */
+.asl-stage:fullscreen {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+
+.asl-stage:fullscreen .asl-stage-media {
+  flex: 1 1 auto;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+.asl-stage:fullscreen .asl-controls {
+  background: var(--color-surface);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

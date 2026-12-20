@@ -3,8 +3,8 @@ import type { Ticket, TicketMessage } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { formatTime } from '../../lib/format';
 import { latestStaffMessage, ticketStage } from '../../lib/ticketState';
-import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
-import { ASLText } from '../asl/ASLText';
+import { useASL } from '../asl/ASLProvider';
+import { ASLTrigger } from '../asl/ASLTrigger';
 import { Spinner } from '../ui/Feedback';
 import {
   CheckCircleIcon,
@@ -45,6 +45,9 @@ export function ReceptionUpdate({
   onFeedScroll?: () => void;
   footer?: ReactNode;
 }) {
+  const { preference } = useASL();
+  const signedFirst = preference === 'asl-first';
+  const signedInline = preference === 'bilingual';
   const staffMessage = latestStaffMessage(ticket);
   const avatar = ticket.avatar;
   const avatarStatus = avatar?.status ?? 'none';
@@ -92,15 +95,16 @@ export function ReceptionUpdate({
                   <h3 className="text-[15px] font-bold leading-snug text-success-ink">
                     Request complete
                   </h3>
-                  <ASLPlaybackButton contentId="status.request_complete" />
+                  <ASLTrigger
+                    contentIds={['status.request_complete', 'status.complete_no_message']}
+                    sectionTitle="Request complete"
+                    contextLabel="Request complete without a written update"
+                    tooltipSide="bottom"
+                  />
                 </div>
-                <ASLText
-                  contentId="status.complete_no_message"
-                  as="p"
-                  textClassName="mt-0.5 text-sm leading-relaxed text-ink-secondary"
-                >
+                <p className="mt-0.5 text-sm leading-relaxed text-ink-secondary">
                   Reception marked this request as complete without sending a written update.
-                </ASLText>
+                </p>
               </div>
             </div>
           ) : (
@@ -111,15 +115,16 @@ export function ReceptionUpdate({
                   <h3 className="text-[15px] font-bold leading-snug text-ink">
                     Waiting for reception
                   </h3>
-                  <ASLPlaybackButton contentId="status.waiting_reception" />
+                  <ASLTrigger
+                    contentIds={['status.waiting_reception', 'status.waiting_detail']}
+                    sectionTitle="Waiting for reception"
+                    contextLabel="Waiting for reception update"
+                    tooltipSide="bottom"
+                  />
                 </div>
-                <ASLText
-                  contentId="status.waiting_detail"
-                  as="p"
-                  textClassName="mt-0.5 text-sm leading-relaxed text-ink-secondary"
-                >
+                <p className="mt-0.5 text-sm leading-relaxed text-ink-secondary">
                   Reception has your request. Their reply will appear here automatically.
-                </ASLText>
+                </p>
               </div>
             </div>
           )
@@ -129,23 +134,22 @@ export function ReceptionUpdate({
               if (message.source === 'escalation') {
                 return (
                   <li key={message.id} className="flex justify-center">
-                    <div className="flex max-w-xl items-start gap-2.5 rounded-2xl border border-primary/20 bg-sage-soft px-3.5 py-2.5 text-sm text-ink-secondary">
+                    <div className="flex max-w-xl items-start gap-2.5 rounded-2xl border border-amber/40 bg-amber-soft/70 px-3.5 py-2.5 text-sm text-ink-secondary">
                       <HandIcon
-                        className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+                        className="mt-0.5 h-4 w-4 shrink-0 text-amber-ink"
                         aria-hidden="true"
                       />
                       <div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <p className="font-semibold text-ink">Interpreter request</p>
-                          <ASLPlaybackButton contentId="interpreter.request_title" />
+                          <ASLTrigger
+                            contentIds={['interpreter.request_title', 'interpreter.requested_detail']}
+                            sectionTitle="Interpreter request"
+                            contextLabel="Human interpreter request"
+                            tooltipSide="bottom"
+                          />
                         </div>
-                        <ASLText
-                          contentId="interpreter.requested_detail"
-                          as="p"
-                          textClassName="mt-0.5"
-                        >
-                          You asked for a human ASL interpreter.
-                        </ASLText>
+                        <p className="mt-0.5">You asked for a human ASL interpreter.</p>
                         <time
                           dateTime={message.created_at}
                           className="mt-1 block text-xs text-ink-muted"
@@ -190,35 +194,68 @@ export function ReceptionUpdate({
               const showFailedAvatar =
                 isLatestStaff && !sessionExpired && avatarStatus === 'failed';
 
+              const signedReply = showReadyVideo ? (
+                <ASLTrigger
+                  key={refreshKey}
+                  requestSource={async () => ({
+                    url: avatar.video_url!,
+                    patientToken,
+                    refreshKey,
+                    caption: avatar.caption || message.text,
+                    label: `ASL video reply: ${avatar.caption || message.text}`,
+                    title: 'Signed reception reply',
+                    badge: 'AI-generated · Unreviewed',
+                    badgeTone: 'info',
+                  })}
+                  sectionTitle="Signed reception reply"
+                  contextLabel="Signed reception reply"
+                />
+              ) : null;
+              const signedReplyBlock = signedReply ? (
+                <div
+                  data-signed-reply="true"
+                  className={cn(
+                    'mt-2 flex flex-wrap items-center gap-2',
+                    !signedFirst && 'justify-end',
+                  )}
+                >
+                  {signedReply}
+                </div>
+              ) : null;
+              const signedReplyInline = signedInline ? signedReply : null;
+
               return (
                 <li key={message.id} className="flex justify-start">
                   <div
                     className={cn(
                       'w-full max-w-2xl rounded-2xl border px-3.5 py-3 sm:px-4',
                       interpreterUpdate
-                        ? 'border-line bg-sage-soft'
+                        ? 'border-amber/40 bg-amber-soft/70'
                         : 'border-primary/25 bg-primary-soft/60',
                     )}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="flex items-center gap-2 text-sm font-bold leading-snug text-ink">
-                        <span
-                          className={cn(
-                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
-                            interpreterUpdate
-                              ? 'bg-primary text-white'
-                              : 'bg-primary-soft text-primary',
-                          )}
-                          aria-hidden="true"
-                        >
-                          {interpreterUpdate ? (
-                            <HandIcon className="h-4 w-4" />
-                          ) : (
-                            <MessageIcon className="h-4 w-4" />
-                          )}
-                        </span>
-                        {interpreterUpdate ? 'Interpreter availability' : 'Reception reply'}
-                      </p>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <p className="flex items-center gap-2 text-sm font-bold leading-snug text-ink">
+                          <span
+                            className={cn(
+                              'flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
+                              interpreterUpdate
+                                ? 'bg-amber text-white'
+                                : 'bg-primary-soft text-primary',
+                            )}
+                            aria-hidden="true"
+                          >
+                            {interpreterUpdate ? (
+                              <HandIcon className="h-4 w-4" />
+                            ) : (
+                              <MessageIcon className="h-4 w-4" />
+                            )}
+                          </span>
+                          {interpreterUpdate ? 'Interpreter availability' : 'Reception reply'}
+                        </p>
+                        {signedReplyInline}
+                      </div>
                       <div className="flex items-center gap-2">
                         {isLatestStaff && (
                           <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-xs font-semibold text-ink-secondary">
@@ -233,9 +270,16 @@ export function ReceptionUpdate({
                         </time>
                       </div>
                     </div>
-                    <p className="mt-2 whitespace-pre-line break-words text-[16px] font-medium leading-relaxed text-ink">
+                    {signedFirst && signedReplyBlock}
+                    <p
+                      className={cn(
+                        'mt-2 whitespace-pre-line break-words font-medium leading-relaxed text-ink',
+                        signedFirst ? 'text-[15px]' : 'text-[16px]',
+                      )}
+                    >
                       {message.text}
                     </p>
+                    {!signedFirst && !signedInline && signedReplyBlock}
 
                     {isLatestStaff && avatarStatus === 'pending' && !sessionExpired && (
                       <p className="mt-3 flex items-start gap-2 border-t border-line pt-3 text-sm leading-relaxed text-ink-secondary">
@@ -244,25 +288,6 @@ export function ReceptionUpdate({
                           The ASL video reply is being made. The written reply above is shown now.
                         </span>
                       </p>
-                    )}
-                    {showReadyVideo && (
-                      <div className="mt-3 border-t border-line pt-3">
-                        <ASLPlaybackButton
-                          key={refreshKey}
-                          title="ASL video reply"
-                          label="Play ASL video reply"
-                          requestSource={async () => ({
-                            url: avatar.video_url!,
-                            patientToken,
-                            refreshKey,
-                            caption: avatar.caption || message.text,
-                            label: `ASL video reply: ${avatar.caption || message.text}`,
-                            title: 'ASL video reply',
-                            badge: 'AI-generated · Unreviewed',
-                            badgeTone: 'info',
-                          })}
-                        />
-                      </div>
                     )}
                     {showFailedAvatar && (
                       <p className="mt-3 border-t border-line pt-3 text-sm leading-relaxed text-ink-secondary">

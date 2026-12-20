@@ -57,6 +57,8 @@ export type ASLPlaybackSelection = {
   patientToken?: string;
   refreshKey?: string;
   autoPlay?: boolean;
+  /** Ordered sources for a grouped signed section (existing cached videos). */
+  parts?: ASLPlaybackSource[];
   /** Cache key for resolved on-demand videos. */
   cacheKey?: string;
   /** Resolve an on-demand video (for example review playback) on selection. */
@@ -90,28 +92,26 @@ type ASLContextValue = {
   closePlaybackIf: (selectionId: string) => void;
   retryPlayback: () => void;
   forgetCachedPlayback: (cacheKey: string) => void;
-  /** True on desktop and landscape tablets in ASL-first/bilingual modes. */
+  /** Increments whenever a player is (re)opened, used to replay the active source. */
+  playbackNonce: number;
+  /** One-time onboarding hint for the two-hand ASL icon. */
+  showIconHint: boolean;
+  dismissIconHint: () => void;
+  /** Retained for compatibility; the player always floats in every language mode. */
   widePanel: boolean;
 };
 
 const ASLContext = createContext<ASLContextValue | null>(null);
 const ASLSurfaceContext = createContext('app');
+const ASL_ICON_HINT_KEY = 'signed-checkin-asl-icon-hint-v1';
 
-const PANEL_MEDIA_QUERY =
-  '(min-width: 1024px), (min-width: 768px) and (orientation: landscape) and (min-height: 600px)';
-
-function usePanelMediaQuery(): boolean {
-  const [matches, setMatches] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia(PANEL_MEDIA_QUERY).matches,
-  );
-  useEffect(() => {
-    const query = window.matchMedia(PANEL_MEDIA_QUERY);
-    const update = () => setMatches(query.matches);
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return matches;
+function readIconHintDismissed(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(ASL_ICON_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 /** Identifies which workspace surface (page, sheet, dialog) hosts the player. */
@@ -142,16 +142,26 @@ export function ASLProvider({ children }: { children: ReactNode }) {
   const [catalogVersion, setCatalogVersion] = useState(0);
   const [activePlaybackId, setActivePlaybackId] = useState<string | null>(null);
   const [active, setActive] = useState<ASLActivePlayback | null>(null);
+  const [playbackNonce, setPlaybackNonce] = useState(0);
+  const [iconHintDismissed, setIconHintDismissed] = useState(readIconHintDismissed);
   const activeRef = useRef<ASLActivePlayback | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const resolveController = useRef<AbortController | null>(null);
   const resolvedCache = useRef(new Map<string, ASLPlaybackSource>());
   const registry = useRef<PlayerRegistry>(new Map());
-  const panelMedia = usePanelMediaQuery();
 
   const setPreference = useCallback((next: AslPreference) => {
     setPreferenceState(next);
     saveAslPreference(next);
+  }, []);
+
+  const dismissIconHint = useCallback(() => {
+    setIconHintDismissed(true);
+    try {
+      window.localStorage.setItem(ASL_ICON_HINT_KEY, '1');
+    } catch {
+      // Storage can be unavailable in private browsing; the hint still hides for this session.
+    }
   }, []);
 
   useEffect(() => {
@@ -245,6 +255,7 @@ export function ASLProvider({ children }: { children: ReactNode }) {
 
   const openPlayback = useCallback(
     (selection: ASLPlaybackSelection) => {
+      setPlaybackNonce((value) => value + 1);
       const anchor =
         selection.anchor ??
         (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
@@ -255,6 +266,16 @@ export function ASLProvider({ children }: { children: ReactNode }) {
         if (!selection.anchor) selection = { ...selection, anchor };
       }
       stopPendingResolve();
+      // Pause any existing video (including original previews) immediately so
+      // opening a new ASL section never plays two videos at once, even if the
+      // browser blocks autoplay for the new selection.
+      registry.current.forEach((pause) => {
+        try {
+          pause();
+        } catch {
+          // A detached video element cannot be paused; ignore it.
+        }
+      });
       const previous = activeRef.current;
       if (previous?.source && !isCachedSource(previous.selection, previous.source)) {
         revokeSource(previous.source);
@@ -381,8 +402,6 @@ export function ASLProvider({ children }: { children: ReactNode }) {
     };
   }, [isCachedSource, revokeSource]);
 
-  const widePanel = preference !== 'english-first' && panelMedia;
-
   const value = useMemo<ASLContextValue>(
     () => ({
       preference,
@@ -402,7 +421,10 @@ export function ASLProvider({ children }: { children: ReactNode }) {
       closePlaybackIf,
       retryPlayback,
       forgetCachedPlayback,
-      widePanel,
+      playbackNonce,
+      showIconHint: !iconHintDismissed,
+      dismissIconHint,
+      widePanel: false,
     }),
     [
       preference,
@@ -422,7 +444,9 @@ export function ASLProvider({ children }: { children: ReactNode }) {
       closePlaybackIf,
       retryPlayback,
       forgetCachedPlayback,
-      widePanel,
+      playbackNonce,
+      iconHintDismissed,
+      dismissIconHint,
     ],
   );
 

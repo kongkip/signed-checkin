@@ -6,7 +6,7 @@ import {
   type RecognitionResult,
 } from '../../lib/api';
 import { TranslateFlow, type TranslatePhase } from '../translation/TranslateFlow';
-import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
+import { ASLTrigger } from '../asl/ASLTrigger';
 import { Button } from '../ui/Button';
 import { Stepper } from '../ui/Feedback';
 import { FlowHeading } from '../ui/FlowHeading';
@@ -58,7 +58,12 @@ export function CaptureScreen({
             </Button>
           )}
           <FlowHeading level={1}>Sign your request</FlowHeading>
-          <ASLPlaybackButton contentId="instruction.sign_request" />
+          <ASLTrigger
+            contentId="instruction.sign_request"
+            sectionTitle="Sign your request"
+            contextLabel="Sign your request instructions"
+            tooltipSide="bottom"
+          />
           {code.trim() && phase === 'capture' && (
             <span className="rounded-full bg-sage px-2.5 py-1 text-xs font-semibold text-ink-secondary">
               Appointment code <span className="font-bold text-ink">{code.trim()}</span>

@@ -10,33 +10,101 @@ import {
 import { cn } from '../../lib/cn';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Feedback';
-import { VideoIcon, XIcon } from '../ui/icons';
-import { ASLBadge, ASL_FRAME_CLASS, ASLPlayer } from './ASLPlayer';
+import { XIcon } from '../ui/icons';
+import { ASLBadge, ASL_MEDIA_CLASS, ASLPlayer } from './ASLPlayer';
 import { getASLPlacement } from './aslPlacement';
 import { useASL, useASLSurface } from './ASLProvider';
 
 type PlayerHostVariant = 'panel' | 'overlay' | 'slot';
 
+function PlayerPlaceholder({
+  children,
+  status,
+}: {
+  children: ReactNode;
+  status?: boolean;
+}) {
+  return (
+    <div className="flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+      <div
+        role={status ? 'status' : undefined}
+        className={cn(
+          ASL_MEDIA_CLASS,
+          'flex flex-col items-center justify-center gap-2 bg-canvas p-3 text-center text-ink-secondary',
+        )}
+      >
+        {children}
+      </div>
+      <div
+        className="asl-controls flex min-h-12 shrink-0 items-center gap-1 px-2 py-1"
+        aria-hidden="true"
+      >
+        <span className="block h-11 shrink-0" />
+      </div>
+    </div>
+  );
+}
+
 /** Shared player surface rendered by exactly one workspace for the active item. */
 export function ASLPlayerContent({ variant = 'panel' }: { variant?: PlayerHostVariant }) {
-  const { active, closePlayback, retryPlayback } = useASL();
+  const { active, closePlayback, retryPlayback, playbackNonce } = useASL();
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const activeKey = active ? `${active.selection.id}:${playbackNonce}` : '';
+  const [partState, setPartState] = useState({ key: activeKey, index: 0 });
+  // Derive zero synchronously when the selection or replay nonce changes so a
+  // grouped section never briefly autoplays its old part before resetting.
+  const partIndex = partState.key === activeKey ? partState.index : 0;
 
   useEffect(() => {
-    if (variant === 'slot') headingRef.current?.focus({ preventScroll: true });
-    // Move focus into the inline review slot only when its playback mounts.
+    if (partState.key !== activeKey) setPartState({ key: activeKey, index: 0 });
+  }, [activeKey, partState.key]);
+
+  useEffect(() => {
+    if (variant === 'slot' || variant === 'overlay') {
+      headingRef.current?.focus({ preventScroll: true });
+    }
+    // Move focus into an inline review slot or dismissible overlay only when
+    // its playback mounts; the persistent side panel never steals focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variant]);
+
+  useEffect(() => {
+    if (!active || variant === 'overlay') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // Let the browser exit native video fullscreen before closing playback.
+      if (document.fullscreenElement) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePlayback();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [active, variant, closePlayback]);
 
   if (!active) return null;
 
   const { selection, status, error, source } = active;
-  const title = source?.title ?? selection.title;
-  const badge = source?.badge ?? selection.badge;
-  const badgeTone = source?.badgeTone ?? selection.badgeTone;
-  const label = source?.label ?? selection.label;
-  const caption = source?.caption ?? selection.caption;
+  const parts = selection.parts?.length
+    ? selection.parts
+    : source?.url
+      ? [source]
+      : [];
+  const safeIndex = Math.min(partIndex, Math.max(parts.length - 1, 0));
+  const part = parts[safeIndex] ?? source;
+  const title = selection.title;
+  const badge = part?.badge ?? source?.badge ?? selection.badge;
+  const badgeTone = part?.badgeTone ?? source?.badgeTone ?? selection.badgeTone;
+  const label = part?.label ?? source?.label ?? selection.label;
+  const caption = part?.caption ?? source?.caption ?? selection.caption;
+  const hasMultipleParts = parts.length > 1;
+
+  function handleEnded() {
+    if (safeIndex < parts.length - 1) {
+      setPartState({ key: activeKey, index: safeIndex + 1 });
+    }
+  }
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-2.5">
@@ -45,7 +113,7 @@ export function ASLPlayerContent({ variant = 'panel' }: { variant?: PlayerHostVa
           <h2
             ref={headingRef}
             id={headingId}
-            tabIndex={variant === 'slot' ? -1 : undefined}
+            tabIndex={variant === 'panel' ? undefined : -1}
             className="text-sm font-bold leading-snug text-ink focus:outline-none"
           >
             {title}
@@ -55,7 +123,8 @@ export function ASLPlayerContent({ variant = 'panel' }: { variant?: PlayerHostVa
         <button
           type="button"
           onClick={closePlayback}
-          aria-label={`Hide ASL video: ${caption}`}
+          aria-label={`Close ASL video: ${caption}`}
+          title="Close ASL video"
           className={cn(
             'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-sage-soft',
             variant === 'slot' && '-mr-1',
@@ -66,131 +135,49 @@ export function ASLPlayerContent({ variant = 'panel' }: { variant?: PlayerHostVa
       </div>
 
       {status === 'loading' && (
-        <div
-          role="status"
-          className={cn(
-            ASL_FRAME_CLASS,
-            'flex flex-col items-center justify-center gap-2 bg-canvas p-3 text-center text-ink-secondary',
-          )}
-        >
+        <PlayerPlaceholder status>
           <Spinner className="h-5 w-5 text-primary" />
           <span className="text-xs font-medium leading-snug">Preparing ASL video…</span>
-        </div>
+        </PlayerPlaceholder>
       )}
 
       {status === 'error' && (
-        <div
-          className={cn(
-            ASL_FRAME_CLASS,
-            'flex flex-col items-center justify-center gap-2 bg-canvas p-3 text-center',
-          )}
-        >
+        <PlayerPlaceholder>
           <p className="text-xs leading-snug text-ink-secondary">
             {error || 'The ASL video isn’t available right now.'} The written text is still shown.
           </p>
           <Button variant="secondary" size="sm" onClick={retryPlayback}>
             Try again
           </Button>
-        </div>
+        </PlayerPlaceholder>
       )}
 
-      {status === 'ready' && source?.url && (
+      {status === 'ready' && part?.url && (
         <ASLPlayer
-          key={`${selection.id}:${source.url}`}
-          src={source.url}
+          key={`${selection.id}:${part.url}:${safeIndex}:${playbackNonce}`}
+          src={part.url}
           label={label}
           caption={caption}
-          patientToken={source.patientToken}
-          refreshKey={source.refreshKey}
-          autoPlay={selection.autoPlay}
+          patientToken={part.patientToken}
+          refreshKey={part.refreshKey}
+          autoPlay={safeIndex === 0 ? (selection.autoPlay ?? true) : true}
+          partLabel={hasMultipleParts ? `Part ${safeIndex + 1} of ${parts.length}` : undefined}
+          onEnded={handleEnded}
           fallbackMessage="The ASL video isn’t available right now. The written text is still shown."
         />
       )}
 
-      {status === 'ready' && !source?.url && (
-        <div
-          className={cn(
-            ASL_FRAME_CLASS,
-            'flex flex-col items-center justify-center gap-2 bg-canvas p-3 text-center',
-          )}
-        >
+      {status === 'ready' && !part?.url && (
+        <PlayerPlaceholder>
           <p className="text-xs leading-snug text-ink-secondary">
             The ASL video isn’t available right now. The written text is still shown.
           </p>
           <Button variant="secondary" size="sm" onClick={retryPlayback}>
             Try again
           </Button>
-        </div>
+        </PlayerPlaceholder>
       )}
     </div>
-  );
-}
-
-function ASLPlayerEmpty() {
-  const { catalog, catalogLoading } = useASL();
-  const hasAvailable = !!catalog?.entries.some((entry) => entry.available);
-  const message = catalogLoading
-    ? 'Checking available ASL videos…'
-    : hasAvailable
-      ? 'Choose “Play in ASL” next to a message to watch it here.'
-      : 'ASL videos aren’t available right now. The written text is still shown.';
-
-  return (
-    <div className="flex w-full min-w-0 flex-col gap-2.5">
-      <div className="flex min-h-11 items-center gap-2">
-        <span
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-white"
-          aria-hidden="true"
-        >
-          <VideoIcon className="h-4 w-4" />
-        </span>
-        <h2 className="text-sm font-bold leading-snug text-ink">ASL player</h2>
-      </div>
-      <div
-        className={cn(
-          ASL_FRAME_CLASS,
-          'flex flex-col items-center justify-center border-dashed border-line-strong/50 bg-canvas p-3 text-center',
-        )}
-      >
-        <VideoIcon className="h-7 w-7 text-ink-muted" aria-hidden="true" />
-        <p className="mt-2 text-xs font-semibold leading-snug text-ink-secondary">{message}</p>
-      </div>
-    </div>
-  );
-}
-
-export function ASLSidePanel({
-  surface,
-  variant = 'page',
-}: {
-  surface?: string;
-  variant?: 'page' | 'sheet';
-}) {
-  const { active } = useASL();
-  const defaultSurface = useASLSurface();
-  const targetSurface = surface ?? defaultSurface;
-  const hasActive = active?.selection.surface === targetSurface;
-
-  return (
-    <aside
-      id={`asl-player-${targetSurface}`}
-      aria-label="ASL player"
-      className={cn(
-        'flex shrink-0 flex-col border-l border-line bg-surface',
-        variant === 'sheet' ? 'w-64 xl:w-[19rem]' : 'w-64 lg:w-72 xl:w-[21rem]',
-      )}
-    >
-      <div
-        className={cn(
-          'flex min-h-0 flex-col overflow-y-auto p-4',
-          variant === 'page'
-            ? 'sticky top-0 max-h-[calc(100dvh-var(--patient-header-h,4.5rem)-var(--interpreter-bar-h,0px))]'
-            : 'h-full',
-        )}
-      >
-        {hasActive ? <ASLPlayerContent variant="panel" /> : <ASLPlayerEmpty />}
-      </div>
-    </aside>
   );
 }
 
@@ -202,9 +189,9 @@ const DEFAULT_PAGE_OVERLAY_STYLE: CSSProperties = {
 };
 
 /**
- * Positions the page overlay near its trigger while keeping it inside the
- * viewport, below the header and above the interpreter bar. Small screens use
- * the viewport width so the player never covers a primary action by accident.
+ * Positions the floating player near its trigger while keeping it inside the
+ * available viewport or dialog/sheet bounds and clear of visible controls,
+ * previews and the pinned interpreter bar.
  */
 function usePageOverlayStyle(
   active: ReturnType<typeof useASL>['active'],
@@ -215,42 +202,123 @@ function usePageOverlayStyle(
   const [style, setStyle] = useState<CSSProperties>(DEFAULT_PAGE_OVERLAY_STYLE);
 
   useLayoutEffect(() => {
-    if (!hasActive || variant !== 'page') return;
+    if (!hasActive) return;
     let frame = 0;
     const update = () => {
       const panel = panelRef.current;
       if (!panel) return;
+      const isPage = variant === 'page';
       const rootStyle = getComputedStyle(document.documentElement);
-      const headerHeight =
-        Number.parseFloat(rootStyle.getPropertyValue('--patient-header-h')) || 0;
-      const footerHeight =
-        Number.parseFloat(rootStyle.getPropertyValue('--interpreter-bar-h')) || 0;
       const viewport = window.visualViewport;
+      const parent = panel.offsetParent instanceof HTMLElement ? panel.offsetParent : null;
+      const parentRect = parent?.getBoundingClientRect();
+      const container = isPage
+        ? {
+            left: viewport?.offsetLeft ?? 0,
+            top: viewport?.offsetTop ?? 0,
+            width: viewport?.width ?? window.innerWidth,
+            height: viewport?.height ?? window.innerHeight,
+          }
+        : parentRect
+          ? {
+              left: parentRect.left,
+              top: parentRect.top,
+              width: parentRect.width,
+              height: parentRect.height,
+            }
+          : {
+              left: 0,
+              top: 0,
+              width: window.innerWidth,
+              height: window.innerHeight,
+            };
+      const headerHeight = isPage
+        ? Number.parseFloat(rootStyle.getPropertyValue('--patient-header-h')) || 0
+        : 0;
+      const footerHeight = isPage
+        ? Number.parseFloat(rootStyle.getPropertyValue('--interpreter-bar-h')) || 0
+        : 0;
       const anchor = active?.selection.anchor;
+      const scope = panel.closest('dialog') ?? document.querySelector('main') ?? document;
+      // Keep the player clear of controls, media previews and the underlying
+      // workspace. Primary actions and previews stay protected even when space
+      // is constrained; secondary fields, links and triggers yield first.
+      const elements = Array.from(
+        scope.querySelectorAll<HTMLElement>(
+          'button, input, textarea, select, a, [role="button"], video, [data-asl-avoid="true"]',
+        ),
+      ).filter((element) => {
+        if (element === anchor) return false;
+        if (element.closest('[aria-label="ASL player"]')) return false;
+        if (element.hidden || element.getClientRects().length === 0) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+      const avoid = elements.map((element) => element.getBoundingClientRect());
+      const primaryAvoid = elements
+        .filter((element) =>
+          element.matches(
+            'button:not([data-asl-trigger]), [role="button"]:not([data-asl-trigger]), video, [data-asl-avoid="true"]',
+          ),
+        )
+        .map((element) => element.getBoundingClientRect());
+      const panelRect = panel.getBoundingClientRect();
+      const frameRect = panel.querySelector('.aspect-video')?.getBoundingClientRect();
       const result = getASLPlacement({
-        viewportWidth: viewport?.width ?? window.innerWidth,
-        viewportHeight: viewport?.height ?? window.innerHeight,
-        offsetLeft: viewport?.offsetLeft ?? 0,
-        offsetTop: viewport?.offsetTop ?? 0,
+        viewportWidth: container.width,
+        viewportHeight: container.height,
+        offsetLeft: container.left,
+        offsetTop: container.top,
         headerHeight,
         footerHeight,
         anchor: anchor?.isConnected ? anchor.getBoundingClientRect() : undefined,
-        panelHeight: panel.getBoundingClientRect().height || 320,
+        avoid,
+        primaryAvoid,
+        panelHeight: panelRect.height || 320,
+        metrics:
+          frameRect && frameRect.width > 0
+            ? {
+                width: panelRect.width,
+                height: panelRect.height,
+                frameWidth: frameRect.width,
+                frameHeight: frameRect.height,
+              }
+            : undefined,
       });
-      setStyle({
-        width: result.width,
-        maxHeight: result.maxHeight,
-        left: result.left,
-        top: result.top,
-        right: 'auto',
-        bottom: 'auto',
+      const left = Math.round(
+        isPage ? result.left : result.left - container.left,
+      );
+      const top = Math.round(
+        isPage ? result.top : result.top - container.top,
+      );
+      const width = Math.round(result.width);
+      const maxHeight = Math.round(result.maxHeight);
+
+      setStyle((previous) => {
+        if (
+          previous.width === width &&
+          previous.maxHeight === maxHeight &&
+          previous.left === left &&
+          previous.top === top
+        ) {
+          return previous;
+        }
+
+        return {
+          width,
+          maxHeight,
+          left,
+          top,
+          right: 'auto',
+          bottom: 'auto',
+        };
       });
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(update);
     };
-    update();
+    schedule();
     const observer =
       typeof ResizeObserver !== 'undefined' && panelRef.current
         ? new ResizeObserver(schedule)
@@ -290,39 +358,44 @@ export function ASLPlayerOverlay({
     if (!hasActive) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      // Let the browser exit native video fullscreen before closing playback.
+      if (document.fullscreenElement) return;
       event.preventDefault();
       event.stopPropagation();
+      closePlayback();
+    };
+    const handleOutsideClick = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (panelRef.current?.contains(target)) return;
+      // Trigger clicks switch or replay the selection through their own handler.
+      if (target.closest('[data-asl-trigger]')) return;
       closePlayback();
     };
     // Capture so Escape dismisses the overlay without also cancelling the
     // enclosing native <dialog> when playback is open inside a modal.
     window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [hasActive, closePlayback]);
+    document.addEventListener('pointerdown', handleOutsideClick, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('pointerdown', handleOutsideClick, true);
+    };
+  }, [hasActive, closePlayback, panelRef]);
 
   if (!hasActive) return null;
 
   return (
     <div
-      ref={variant === 'page' ? panelRef : undefined}
+      ref={panelRef}
       id={`asl-player-${targetSurface}`}
       role="region"
       aria-label="ASL player"
-      style={
-        variant === 'page'
-          ? pageStyle
-          : variant === 'sheet'
-            ? {
-                width: 'min(21rem, calc(100% - 1.5rem))',
-                maxHeight: 'calc(100% - 1.5rem)',
-              }
-            : { maxHeight: 'calc(100% - 1.5rem)' }
-      }
+      style={pageStyle}
       className={cn(
         'pointer-events-auto z-50 rounded-2xl border border-line bg-surface p-3 shadow-xl motion-safe:animate-fade-in',
         variant === 'page' && 'fixed overflow-y-auto',
-        variant === 'sheet' && 'absolute right-3 top-3 z-30 overflow-y-auto',
-        variant === 'dialog' && 'absolute inset-x-3 top-3 z-30 overflow-y-auto',
+        variant === 'sheet' && 'absolute overflow-y-auto',
+        variant === 'dialog' && 'absolute overflow-y-auto',
       )}
     >
       <ASLPlayerContent variant="overlay" />
@@ -360,43 +433,30 @@ export function ASLInlinePlayer({
 }
 
 /**
- * Context-aware ASL workspace. On desktop and landscape tablets in ASL-first
- * and bilingual modes it reserves a stable right-hand panel; on smaller screens
- * and in English-first mode it uses a dismissible overlay. Screens that host
- * the player inline (review) suppress the reserved panel and only use the
- * overlay for secondary ASL controls.
+ * Shared ASL workspace. All language modes use the same page structure and the
+ * same contextual floating player, so opening playback never reserves layout
+ * space or changes column widths, margins or page height.
  */
 export function ASLWorkspace({
   children,
   surface,
-  mode = 'auto',
   variant = 'page',
-  forceOverlay = false,
   className,
 }: {
   children: ReactNode;
   surface?: string;
+  /** Kept for call-site compatibility; the player always floats over the workspace. */
   mode?: 'auto' | 'review';
   variant?: 'page' | 'sheet' | 'dialog';
   forceOverlay?: boolean;
   className?: string;
 }) {
-  const { widePanel } = useASL();
   const defaultSurface = useASLSurface();
   const targetSurface = surface ?? defaultSurface;
-  const reservePanel = !forceOverlay && widePanel && mode !== 'review' && variant !== 'dialog';
-
-  // Keep the children wrapper structurally identical whether the workspace
-  // reserves a side panel or renders an overlay. Switching modes or
-  // preferences must not remount the active patient flow and lose its state.
   return (
     <div className={cn('relative flex min-h-0 flex-1', className)}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-      {reservePanel ? (
-        <ASLSidePanel surface={targetSurface} variant={variant === 'sheet' ? 'sheet' : 'page'} />
-      ) : (
-        <ASLPlayerOverlay surface={targetSurface} variant={variant} />
-      )}
+      <ASLPlayerOverlay surface={targetSurface} variant={variant} />
     </div>
   );
 }

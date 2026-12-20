@@ -7,8 +7,8 @@ import {
   type Ticket,
 } from '../../lib/api';
 import { cn } from '../../lib/cn';
-import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
-import { ASLText } from '../asl/ASLText';
+import { ASLSection } from '../asl/ASLSection';
+import { ASLTrigger } from '../asl/ASLTrigger';
 import { TranslateFlow, type TranslatePhase } from '../translation/TranslateFlow';
 import { Button } from '../ui/Button';
 import { Sheet } from '../ui/Dialog';
@@ -82,7 +82,12 @@ export function PatientReplyComposer({
               <h2 id="reply-heading" className="text-base font-bold leading-snug text-ink">
                 Reply to reception
               </h2>
-              <ASLPlaybackButton contentId="instruction.reply_to_reception" />
+              <ASLTrigger
+                contentId="instruction.reply_to_reception"
+                sectionTitle="Reply to reception"
+                contextLabel="Reply to reception instructions"
+                tooltipSide="bottom"
+              />
             </div>
             <p className="text-xs leading-snug text-ink-muted">
               Use made-up details only. Replies go to reception and appear in the conversation.
@@ -120,9 +125,14 @@ export function PatientReplyComposer({
                 tone="error"
                 live="alert"
                 title={
-                  <ASLText contentId="error.reply_not_sent" as="span">
+                  <span className="inline-flex flex-wrap items-center gap-2">
                     Reply not sent
-                  </ASLText>
+                    <ASLTrigger
+                      contentId="error.reply_not_sent"
+                      sectionTitle="Reply not sent"
+                      contextLabel="Reply not sent error"
+                    />
+                  </span>
                 }
               >
                 {typedError}
@@ -169,9 +179,6 @@ export function PatientReplyComposer({
         busy={sheetBusy}
         workspaceMode={sheetPhase === 'review' ? 'review' : 'auto'}
       >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <ASLPlaybackButton contentId="instruction.reply_asl" label="Play instructions in ASL" />
-        </div>
         <TranslateFlow
           config={config}
           submitLabel="Send ASL reply"
@@ -205,16 +212,19 @@ export function PatientReplyComposer({
           }}
         />
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-          <ASLText
+          <ASLSection
             contentId="interpreter.help_reply"
-            as="p"
+            sectionTitle="Human interpreter help"
+            contextLabel="Human interpreter help from the reply sheet"
             className="min-w-0 flex-1"
-            textClassName="text-sm leading-snug text-ink-secondary"
+            contentClassName="min-w-0"
           >
-            Need a person instead? You can ask reception for a human ASL interpreter at any time.
-          </ASLText>
+            <p className="text-sm leading-snug text-ink-secondary">
+              Need a person instead? You can ask reception for a human ASL interpreter at any time.
+            </p>
+          </ASLSection>
           <Button
-            variant="primary"
+            variant="humanSolid"
             size="md"
             icon={<HandIcon className="h-4 w-4" />}
             onClick={() => {

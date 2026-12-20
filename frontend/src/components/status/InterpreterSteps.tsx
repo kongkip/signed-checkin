@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Ticket } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { ticketStage } from '../../lib/ticketState';
-import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
+import { ASLSection } from '../asl/ASLSection';
 import { CheckIcon, ClockIcon, CircleIcon } from '../ui/icons';
 
 export type StepState = 'done' | 'active' | 'pending';
@@ -69,8 +69,13 @@ export function ProgressTrail({ steps, label }: { steps: TrailStep[]; label: str
             )}
           </div>
           <div className="min-w-0 flex-1 pb-0.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <ASLSection
+              contentIds={[step.aslId, step.aslDetailId].filter((id): id is string => !!id)}
+              sectionTitle={step.title}
+              contextLabel={step.title}
+              contentClassName="min-w-0"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                 <p
                   className={cn(
                     'text-[15px] font-semibold leading-snug',
@@ -80,25 +85,19 @@ export function ProgressTrail({ steps, label }: { steps: TrailStep[]; label: str
                   <span className="sr-only">{STATE_WORD[step.state]}: </span>
                   {step.title}
                 </p>
-                {step.aslId && <ASLPlaybackButton contentId={step.aslId} label="ASL" />}
+                <span
+                  className={cn(
+                    'text-xs font-bold uppercase tracking-wide',
+                    STATE_WORD_CLASS[step.state],
+                  )}
+                >
+                  {STATE_WORD[step.state]}
+                </span>
               </div>
-              <span
-                className={cn(
-                  'text-xs font-bold uppercase tracking-wide',
-                  STATE_WORD_CLASS[step.state],
-                )}
-              >
-                {STATE_WORD[step.state]}
-              </span>
-            </div>
-            {step.detail && (
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <p className="text-sm leading-snug text-ink-secondary">{step.detail}</p>
-                {step.aslDetailId && (
-                  <ASLPlaybackButton contentId={step.aslDetailId} label="ASL" />
-                )}
-              </div>
-            )}
+              {step.detail && (
+                <p className="mt-0.5 text-sm leading-snug text-ink-secondary">{step.detail}</p>
+              )}
+            </ASLSection>
           </div>
         </li>
       ))}

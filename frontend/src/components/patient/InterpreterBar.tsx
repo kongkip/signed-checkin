@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
-import { ASLText } from '../asl/ASLText';
+import { ASLSection } from '../asl/ASLSection';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Feedback';
 import { HandIcon } from '../ui/icons';
@@ -74,11 +73,12 @@ export function InterpreterBar({
             >
               <HandIcon className="h-5 w-5" />
             </span>
-            <ASLText
-              contentId="interpreter.help"
-              as="div"
+            <ASLSection
+              contentIds={aslContentId ? [aslContentId, 'interpreter.help'] : ['interpreter.help']}
+              sectionTitle="Human interpreter help"
+              contextLabel="Human interpreter help"
               className="min-w-0"
-              textClassName="min-w-0"
+              contentClassName="min-w-0"
             >
               <span className="block text-[15px] font-bold leading-snug text-primary">
                 Need a person instead?
@@ -86,10 +86,9 @@ export function InterpreterBar({
               <span className="block text-sm leading-snug text-primary">
                 You can ask for a human ASL interpreter at any time.
               </span>
-            </ASLText>
+            </ASLSection>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-            {aslContentId && <ASLPlaybackButton contentId={aslContentId} label="ASL" />}
             <Button
               variant="primary"
               size="md"

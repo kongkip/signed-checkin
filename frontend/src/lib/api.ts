@@ -112,7 +112,7 @@ export type AslCatalog = {
   entries: AslContentEntry[];
 };
 
-export const ASL_PREFERENCES: AslPreference[] = ['asl-first', 'bilingual', 'english-first'];
+export const ASL_PREFERENCES: AslPreference[] = ['english-first'];
 
 export const ASL_PREFERENCE_LABELS: Record<AslPreference, string> = {
   'asl-first': 'ASL first',
@@ -473,15 +473,7 @@ export function clearPatientSession(): void {
 const ASL_PREFERENCE_KEY = 'signed-checkin-asl-preference-v1';
 
 export function loadAslPreference(): AslPreference {
-  try {
-    const stored = window.localStorage.getItem(ASL_PREFERENCE_KEY);
-    if (stored && (ASL_PREFERENCES as string[]).includes(stored)) {
-      return stored as AslPreference;
-    }
-  } catch {
-    // Local storage may be unavailable; the memory preference still works.
-  }
-  return 'asl-first';
+  return 'english-first';
 }
 
 export function saveAslPreference(preference: AslPreference): void {

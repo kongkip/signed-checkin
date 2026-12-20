@@ -14,9 +14,8 @@ import { interpreterRequested } from '../../lib/ticketState';
 import { useAppConfig } from '../../hooks/useAppConfig';
 import { useTicketPolling } from '../../hooks/usePolling';
 import { useDocumentTitle } from '../../hooks/useUi';
-import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
 import { ASLWorkspace } from '../asl/ASLPlayerHost';
-import { ASLText } from '../asl/ASLText';
+import { ASLSection } from '../asl/ASLSection';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { StatusChip } from '../ui/Feedback';
@@ -321,7 +320,6 @@ export function PatientApp() {
         open={confirmNewOpen}
         onClose={() => setConfirmNewOpen(false)}
         title="Start a new check-in?"
-        titleAccessory={<ASLPlaybackButton contentId="confirm.start_new" label="ASL" />}
         footer={
           <>
             <Button variant="secondary" data-autofocus onClick={() => setConfirmNewOpen(false)}>
@@ -333,10 +331,16 @@ export function PatientApp() {
           </>
         }
       >
-        <ASLText contentId="confirm.start_new_detail" as="p">
-          This clears the screen and ends this patient session. Reception can still see your
-          current request. Start a new check-in only if you need to send a new request.
-        </ASLText>
+        <ASLSection
+          contentIds={['confirm.start_new', 'confirm.start_new_detail']}
+          sectionTitle="Start a new check-in?"
+          contextLabel="Start a new check-in confirmation"
+        >
+          <p>
+            This clears the screen and ends this patient session. Reception can still see your
+            current request. Start a new check-in only if you need to send a new request.
+          </p>
+        </ASLSection>
       </Dialog>
     </div>
   );

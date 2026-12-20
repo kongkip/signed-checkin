@@ -8,8 +8,9 @@ import { Dialog } from '../ui/Dialog';
 import { Alert, Disclosure, Spinner } from '../ui/Feedback';
 import { Field, inputClasses } from '../ui/Field';
 import { HandIcon, ShieldIcon, VideoIcon } from '../ui/icons';
-import { ASLPlaybackButton } from '../asl/ASLPlaybackButton';
-import { ASLText } from '../asl/ASLText';
+import { ASLIconHint } from '../asl/ASLIconHint';
+import { ASLSection } from '../asl/ASLSection';
+import { ASLTrigger } from '../asl/ASLTrigger';
 
 const OPTION_BASE =
   'group flex w-full items-center gap-4 rounded-2xl p-4 text-left transition-colors duration-150 disabled:cursor-not-allowed sm:p-5';
@@ -44,34 +45,40 @@ export function WelcomeScreen({
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-5 pt-2 sm:px-6 sm:pb-6 lg:px-8">
-      <div className="mt-2 max-w-2xl space-y-2">
-        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-balance text-3xl font-bold leading-[1.1] tracking-tight text-ink focus:outline-none sm:text-4xl"
-          >
-            Welcome to the clinic.
-          </h1>
-          <ASLPlaybackButton contentId="welcome.title" wrapperClassName="pt-0.5 sm:pt-1" />
-        </div>
-        <ASLText
-          contentId="welcome.prompt"
-          as="p"
-          textClassName="text-lg leading-snug text-ink-secondary"
+      <ASLSection
+        contentIds={['welcome.title', 'welcome.prompt']}
+        sectionTitle="Welcome"
+        contextLabel="Welcome and check-in choices"
+        tooltipSide="bottom"
+        className="mt-2 max-w-2xl"
+        contentClassName="space-y-2"
+      >
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-balance text-3xl font-bold leading-[1.1] tracking-tight text-ink focus:outline-none sm:text-4xl"
         >
+          Welcome to the clinic.
+        </h1>
+        <p className="text-lg leading-snug text-ink-secondary">
           How would you like to check in?
-        </ASLText>
-      </div>
+        </p>
+      </ASLSection>
+      <ASLIconHint className="mt-3 max-w-2xl" />
 
       {directError && (
         <Alert
           tone="error"
           live="alert"
           title={
-            <ASLText contentId="error.request_not_sent" as="span">
+            <span className="inline-flex flex-wrap items-center gap-2">
               Request not sent
-            </ASLText>
+              <ASLTrigger
+                contentId="error.request_not_sent"
+                sectionTitle="Request not sent"
+                contextLabel="Request not sent error"
+              />
+            </span>
           }
           className="mt-4"
         >
@@ -101,15 +108,25 @@ export function WelcomeScreen({
                 Don’t use real medical or emergency information.
               </span>
             </label>
-            <ASLPlaybackButton contentId="welcome.consent" />
+            <ASLTrigger
+              contentId="welcome.consent"
+              sectionTitle="Practice demo consent"
+              contextLabel="Practice demo consent"
+              tooltipSide="bottom"
+            />
           </div>
         </div>
         {consentError && (
           <div id="consent-error" className="mt-3">
             <Alert tone="error" live="alert">
-              <ASLText contentId="error.consent_required" as="span">
+              <span className="inline-flex flex-wrap items-center gap-2">
                 {consentError}
-              </ASLText>
+                <ASLTrigger
+                  contentId="error.consent_required"
+                  sectionTitle="Consent required"
+                  contextLabel="Consent reminder error"
+                />
+              </span>
             </Alert>
           </div>
         )}
@@ -220,32 +237,43 @@ export function WelcomeScreen({
           </Button>
         }
       >
-        <div className="space-y-3">
-          <ASLText contentId="welcome.about" as="p">
+        <ASLSection
+          contentIds={[
+            'welcome.about',
+            config.recognition_mode === 'mock'
+              ? 'welcome.about_practice'
+              : 'welcome.about_live',
+            'welcome.about_interpreter',
+          ]}
+          sectionTitle="About this demo"
+          contextLabel="About this demo"
+          contentClassName="space-y-3"
+        >
+          <p>
             Signed Check-In turns a short ASL video into text so reception can read your request.
             You always check and can correct the text before it is sent.
-          </ASLText>
+          </p>
           {config.recognition_mode === 'mock' ? (
-            <ASLText contentId="welcome.about_practice" as="p">
+            <p>
               This demo is in practice mode. No AI translation service is used; the practice
               translation is a sample chosen with “Practice options”. Feedback stays in this demo.
-            </ASLText>
+            </p>
           ) : (
-            <ASLText contentId="welcome.about_live" as="p">
+            <p>
               This demo uses an AI translation service. Translation can be wrong, so you review
               and confirm the text first. Feedback you send is shared with the translation service
               for the selected part of your video.
-            </ASLText>
+            </p>
           )}
-          <ASLText contentId="welcome.about_interpreter" as="p">
+          <p>
             A human ASL interpreter is available at any time from the button at the bottom of the
             screen. You don’t need to finish a video to ask for one.
-          </ASLText>
+          </p>
           <p>
             Use made-up details only. This is not for real medical or emergency needs. Uploaded
             videos are stored for up to {config.retention_days} days as configured for this demo.
           </p>
-        </div>
+        </ASLSection>
       </Dialog>
     </main>
   );

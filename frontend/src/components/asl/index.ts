@@ -1,6 +1,11 @@
+export { ASLIcon, ASL_ICON_SRC } from './ASLIcon';
+export { ASLIconHint } from './ASLIconHint';
 export { ASLPreferenceControl } from './ASLPreferenceControl';
 export { ASLPlaybackButton, aslEntryPresentation } from './ASLPlaybackButton';
-export { ASL_FRAME_CLASS, ASLBadge, ASLPlayer } from './ASLPlayer';
+export { ASLSection } from './ASLSection';
+export { ASLTrigger } from './ASLTrigger';
+export type { ASLTriggerProps } from './ASLTrigger';
+export { ASL_FRAME_CLASS, ASL_MEDIA_CLASS, ASLBadge, ASLPlayer } from './ASLPlayer';
 export type { ASLBadgeTone } from './ASLPlayer';
 export {
   ASLProvider,
@@ -14,7 +19,6 @@ export {
   ASLInlinePlayer,
   ASLPlayerContent,
   ASLPlayerOverlay,
-  ASLSidePanel,
   ASLWorkspace,
 } from './ASLPlayerHost';
 export { ASLText } from './ASLText';

@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { ASLPreferenceControl } from '../asl/ASLPreferenceControl';
+import { useEffect, useRef } from 'react';
+
 import { Brand } from '../ui/Brand';
 
 /** Shared patient header with consistent brand and language preference placement. */
@@ -45,7 +45,7 @@ export function PatientHeader({
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {actions}
-        <ASLPreferenceControl showLabel={false} />
+
       </div>
     </header>
   );
