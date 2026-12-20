@@ -61,7 +61,7 @@ function RequestRow({
         onClick={() => onSelect(ticket.id)}
         aria-current={selected ? 'true' : undefined}
         className={cn(
-          'block w-full border-l-4 px-4 py-3.5 text-left transition-colors',
+          'block w-full border-l-4 px-4 py-3 text-left transition-colors',
           selected
             ? 'border-primary bg-primary-soft'
             : 'border-transparent bg-surface hover:bg-sage-soft focus-visible:bg-sage-soft',
@@ -69,7 +69,7 @@ function RequestRow({
       >
         <span className="flex items-baseline justify-between gap-3">
           <span className="min-w-0 truncate text-[15px] font-bold text-ink">
-            Anonymous visitor
+            Request {shortRef(ticket.id)}
           </span>
           <time
             dateTime={ticket.created}
@@ -79,21 +79,15 @@ function RequestRow({
             {relativeTime(lastActivity(ticket))}
           </time>
         </span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
-          <span className="font-mono font-semibold tracking-wider text-ink-secondary">
-            {shortRef(ticket.id)}
+        {ticket.code && (
+          <span className="mt-0.5 block truncate text-xs text-ink-muted">
+            Appointment: {ticket.code}
           </span>
-          {ticket.code && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="truncate">Code {ticket.code}</span>
-            </>
-          )}
-        </span>
+        )}
         <span className="mt-1.5 line-clamp-2 block text-sm leading-snug text-ink-secondary">
           {preview}
         </span>
-        <span className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <StageChip ticket={ticket} />
           <OriginChip ticket={ticket} />
         </span>
