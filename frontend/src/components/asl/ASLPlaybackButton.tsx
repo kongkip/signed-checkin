@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
 import type { AslContentEntry } from '../../lib/api';
 import { cn } from '../../lib/cn';
-import { PlayIcon } from '../ui/icons';
+import { Spinner } from '../ui/Feedback';
+import { PlayIcon, XIcon } from '../ui/icons';
 import {
   useASL,
   useASLSurface,
@@ -145,8 +146,15 @@ export function ASLPlaybackButton({
   const accessibleCaption = isStatic
     ? entry?.source_text ?? 'ASL video'
     : 'ASL playback of the recognized text';
+  const buttonLabel = isActive
+    ? isLoading
+      ? 'Preparing ASL…'
+      : 'Hide ASL'
+    : visibleLabel;
   const accessibleLabel = isActive
-    ? `${visibleLabel}: ${accessibleCaption} (${isLoading ? 'preparing; activate to close' : 'activate to close'})`
+    ? isLoading
+      ? `${buttonLabel} (${accessibleCaption})`
+      : `${buttonLabel}: ${accessibleCaption}`
     : `${visibleLabel}: ${accessibleCaption}`;
 
   const toneClass = isActive
@@ -164,8 +172,6 @@ export function ASLPlaybackButton({
         type="button"
         onClick={handleClick}
         aria-expanded={isActive}
-        aria-controls={isActive ? 'asl-floating-player' : undefined}
-        aria-haspopup="dialog"
         aria-busy={isLoading || undefined}
         aria-label={accessibleLabel}
         className={cn(
@@ -174,8 +180,14 @@ export function ASLPlaybackButton({
           className,
         )}
       >
-        <PlayIcon className="h-4 w-4" />
-        <span>{visibleLabel}</span>
+        {isLoading ? (
+          <Spinner className="h-4 w-4" />
+        ) : isActive ? (
+          <XIcon className="h-4 w-4" />
+        ) : (
+          <PlayIcon className="h-4 w-4" />
+        )}
+        <span>{buttonLabel}</span>
       </button>
     </span>
   );

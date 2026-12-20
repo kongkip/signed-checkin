@@ -10,7 +10,6 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ASLFloatingPlayerHost } from './ASLPlayerHost';
 import {
   errorMessage,
   fetchAslCatalog,
@@ -91,12 +90,29 @@ type ASLContextValue = {
   closePlaybackIf: (selectionId: string) => void;
   retryPlayback: () => void;
   forgetCachedPlayback: (cacheKey: string) => void;
-  /** Legacy compatibility: floating playback never reserves a sidebar. */
+  /** True on desktop and landscape tablets in ASL-first/bilingual modes. */
   widePanel: boolean;
 };
 
 const ASLContext = createContext<ASLContextValue | null>(null);
 const ASLSurfaceContext = createContext('app');
+
+const PANEL_MEDIA_QUERY =
+  '(min-width: 1024px), (min-width: 768px) and (orientation: landscape) and (min-height: 600px)';
+
+function usePanelMediaQuery(): boolean {
+  const [matches, setMatches] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(PANEL_MEDIA_QUERY).matches,
+  );
+  useEffect(() => {
+    const query = window.matchMedia(PANEL_MEDIA_QUERY);
+    const update = () => setMatches(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return matches;
+}
 
 /** Identifies which workspace surface (page, sheet, dialog) hosts the player. */
 export function ASLSurfaceProvider({
@@ -131,6 +147,7 @@ export function ASLProvider({ children }: { children: ReactNode }) {
   const resolveController = useRef<AbortController | null>(null);
   const resolvedCache = useRef(new Map<string, ASLPlaybackSource>());
   const registry = useRef<PlayerRegistry>(new Map());
+  const panelMedia = usePanelMediaQuery();
 
   const setPreference = useCallback((next: AslPreference) => {
     setPreferenceState(next);
@@ -228,12 +245,14 @@ export function ASLProvider({ children }: { children: ReactNode }) {
 
   const openPlayback = useCallback(
     (selection: ASLPlaybackSelection) => {
-      if (selection.anchor) {
-        returnFocusRef.current = selection.anchor;
-      } else if (activeRef.current?.selection.id !== selection.id &&
-        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
-        returnFocusRef.current = document.activeElement;
-        selection = { ...selection, anchor: document.activeElement };
+      const anchor =
+        selection.anchor ??
+        (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : undefined);
+      if (anchor) {
+        returnFocusRef.current = anchor;
+        if (!selection.anchor) selection = { ...selection, anchor };
       }
       stopPendingResolve();
       const previous = activeRef.current;
@@ -362,7 +381,7 @@ export function ASLProvider({ children }: { children: ReactNode }) {
     };
   }, [isCachedSource, revokeSource]);
 
-  const widePanel = false;
+  const widePanel = preference !== 'english-first' && panelMedia;
 
   const value = useMemo<ASLContextValue>(
     () => ({
@@ -407,12 +426,7 @@ export function ASLProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return (
-    <ASLContext.Provider value={value}>
-      {children}
-      <ASLFloatingPlayerHost />
-    </ASLContext.Provider>
-  );
+  return <ASLContext.Provider value={value}>{children}</ASLContext.Provider>;
 }
 
 export function useASL(): ASLContextValue {
