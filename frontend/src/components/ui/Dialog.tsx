@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { IconButton } from './Button';
 import { XIcon } from './icons';
-import { ASLPlayerOverlay, ASLWorkspace, useASL } from '../asl';
+import { ASLPlayerOverlay, ASLSurfaceProvider, ASLWorkspace, useASL } from '../asl';
 import { cn } from '../../lib/cn';
 
 type CommonProps = {

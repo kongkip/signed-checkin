@@ -43,7 +43,11 @@ export function CaptureScreen({
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pb-[calc(var(--interpreter-bar-h,5.5rem)+1.25rem)] pt-2 sm:px-6 lg:px-8">
+    <main
+  className={`mx-auto w-full max-w-6xl px-4 pb-[calc(var(--interpreter-bar-h,5.5rem)+1.25rem)] pt-2 sm:px-6 lg:px-8 ${
+    phase === 'processing' ? 'flex flex-1 flex-col' : ''
+  }`}
+>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           {phase === 'capture' && (

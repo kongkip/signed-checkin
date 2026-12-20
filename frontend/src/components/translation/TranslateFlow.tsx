@@ -307,7 +307,7 @@ export function TranslateFlow({
     const isError = recognition.status === 'error';
     const isSending = recognition.status === 'uploading';
     return (
-      <div className="mx-auto w-full max-w-xl">
+      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center py-6">
         <div className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h2

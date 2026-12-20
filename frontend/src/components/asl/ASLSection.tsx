@@ -1,4 +1,5 @@
 import { Fragment, type ElementType } from 'react';
+import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { ASLTrigger, type ASLTriggerProps } from './ASLTrigger';
 import { useASL } from './ASLProvider';
