@@ -1979,8 +1979,9 @@ class SignSpeakAdapterTests(SimpleTestCase):
         return handle
 
     @patch.dict(os.environ, live_env)
+    @patch('checkin.sign_speak.RECOGNITION_POLL_SECONDS', 0.75)
     @patch('checkin.sign_speak.time.sleep', return_value=None)
-    def test_live_translation_contract_and_segments(self, _sleep):
+    def test_live_translation_contract_and_segments(self, sleep):
         session = FakeSession([
             FakeResponse(201, {'id': 'file_1', 'status': 'processing'}),
             FakeResponse(200, {'id': 'file_1', 'status': 'processing'}),
@@ -2011,6 +2012,7 @@ class SignSpeakAdapterTests(SimpleTestCase):
         self.assertEqual([item['id'] for item in result['segments']], ['seg_1', 'seg_2'])
         self.assertEqual(result['job_id'], 'slrtx_1')
         self.assertEqual(result['model'], 'slr.4.snapshot')
+        self.assertEqual([call.args for call in sleep.call_args_list], [(0.75,)] * 3)
 
         self.assertEqual(session.headers['Authorization'], 'Bearer test-secret-key')
         self.assertEqual(session.calls[0]['method'], 'POST')

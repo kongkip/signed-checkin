@@ -37,6 +37,7 @@ ALLOWED_SCENARIOS = tuple(SAMPLES.keys())
 AVATAR_MODEL_DEFAULT = 'slg.3.md'
 AVATAR_ID_DEFAULT = 'default-female'
 POLL_SECONDS = float(os.getenv('SIGN_SPEAK_POLL_SECONDS', '2'))
+RECOGNITION_POLL_SECONDS = float(os.getenv('SIGN_SPEAK_POLL_SECONDS', '1'))
 TIMEOUT_SECONDS = float(os.getenv('SIGN_SPEAK_TIMEOUT_SECONDS', '90'))
 
 
@@ -123,7 +124,7 @@ def list_models(modality=None):
     return models if isinstance(models, list) else []
 
 
-def _wait(session, path, good, pending, seconds):
+def _wait(session, path, good, pending, seconds, *, poll_seconds=POLL_SECONDS):
     end = time.monotonic() + seconds
     while True:
         data = _request_json(session, 'GET', path, retry=True)
@@ -138,7 +139,7 @@ def _wait(session, path, good, pending, seconds):
             )
         if time.monotonic() >= end:
             raise TimeoutError('Provider job timed out')
-        time.sleep(POLL_SECONDS)
+        time.sleep(poll_seconds)
 
 
 def _clean_segments(raw_segments):
@@ -221,7 +222,14 @@ def translate(file, scenario, *, force_live=False):
             raise SignSpeakError('Sign-Speak upload response had no file id', code='invalid_response')
         try:
             if upload.get('status') != 'ready':
-                _wait(session, '/files/' + file_id, 'ready', {'processing'}, TIMEOUT_SECONDS)
+                _wait(
+                    session,
+                    '/files/' + file_id,
+                    'ready',
+                    {'processing'},
+                    TIMEOUT_SECONDS,
+                    poll_seconds=RECOGNITION_POLL_SECONDS,
+                )
 
             idempotency_key = str(uuid.uuid4())
             job = _request_json(
@@ -246,6 +254,7 @@ def translate(file, scenario, *, force_live=False):
                     'completed',
                     {'queued', 'in_progress'},
                     TIMEOUT_SECONDS,
+                    poll_seconds=RECOGNITION_POLL_SECONDS,
                 )
             else:
                 result = job
