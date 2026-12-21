@@ -127,6 +127,8 @@ Create a GitHub environment named `hackathon-demo` and scope it to `main`. Add t
 | Secret | `DROPLET_KNOWN_HOSTS` | Verified SSH host key line |
 | Secret | `SIGNED_CHECKIN_ENV` | Multiline content of the completed `.env.production.example` |
 
+The workflow also accepts `DROPLET_HOST`, `DROPLET_USER`, and `DROPLET_SSH_PORT` as Actions secrets with those exact names. A configuration variable takes priority when both are present. Keep the three credential entries in the secrets section.
+
 Fill the example with a dedicated Sign-Speak key and independent secrets. `openssl rand -hex 32` can generate each Django, PostgreSQL and reception secret. Use a Compose dotenv single-quoted value for a key containing a literal `$`. Keep `.env` out of Git. The workflow sends it over SSH, installs it with mode `0600`, and passes the Sign-Speak key only to Django at runtime. Keep the PostgreSQL password stable unless you also rotate the role password in the existing database. [GitHub environment secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) · [Compose dotenv syntax](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax)
 
 Once the reviewed change is merged, dispatch it from **Actions → Deploy Signed Check-In demo → Run workflow**, or run these commands locally. The workflow requires existing SSH connectivity from its runner. For a source-restricted SSH firewall, use the manual commands from an already authorized client or configure a runner with approved network access.

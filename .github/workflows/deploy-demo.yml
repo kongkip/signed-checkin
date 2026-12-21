@@ -23,17 +23,23 @@ jobs:
       - name: Ship the reviewed commit over SSH
         shell: bash
         env:
-          DROPLET_HOST: ${{ vars.DROPLET_HOST }}
-          DROPLET_USER: ${{ vars.DROPLET_USER }}
-          DROPLET_SSH_PORT: ${{ vars.DROPLET_SSH_PORT || '22' }}
+          DROPLET_HOST: ${{ vars.DROPLET_HOST || secrets.DROPLET_HOST }}
+          DROPLET_USER: ${{ vars.DROPLET_USER || secrets.DROPLET_USER }}
+          DROPLET_SSH_PORT: ${{ vars.DROPLET_SSH_PORT || secrets.DROPLET_SSH_PORT || '22' }}
           DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
           DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
           SIGNED_CHECKIN_ENV: ${{ secrets.SIGNED_CHECKIN_ENV }}
         run: |
           set -euo pipefail
           umask 077
-          : "${DROPLET_HOST:?}" "${DROPLET_USER:?}" "${DROPLET_SSH_KEY:?}"
-          : "${DROPLET_KNOWN_HOSTS:?}" "${SIGNED_CHECKIN_ENV:?}"
+          missing=0
+          for name in DROPLET_HOST DROPLET_USER DROPLET_SSH_KEY DROPLET_KNOWN_HOSTS SIGNED_CHECKIN_ENV; do
+            if [[ -z ${!name:-} ]]; then
+              printf '::error::Missing %s in the hackathon-demo environment or repository Actions settings.\n' "$name"
+              missing=1
+            fi
+          done
+          if (( missing )); then exit 1; fi
           [[ $DROPLET_USER =~ ^[a-z_][a-z0-9_-]*$ && $DROPLET_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
           [[ $DROPLET_SSH_PORT =~ ^[0-9]{1,5}$ ]]
           staging=$(mktemp -d)
