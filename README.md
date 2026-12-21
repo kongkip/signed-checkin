@@ -4,6 +4,8 @@ Local hackathon MVP, not a clinical product. React/TypeScript/Tailwind, Django R
 
 The app supports a tablet-friendly patient kiosk, an ASL-first bilingual interface with selectable ASL-first, bilingual and English-first preferences, direct human interpreter escalation, two-way patient/reception replies, a staff-authenticated reception queue, per-ticket patient session tokens, explicit feedback on recognition results, centrally managed static ASL content, optional live Sign-Speak recognition, and optional live ASL signing-avatar replies from reception. Mock mode remains the default and needs no API key.
 
+![Signed Check-In patient kiosk in live mode, showing the options to check in with ASL or request a human interpreter.](docs/images/patient-kiosk.png)
+
 ## Run
 
 ```sh
