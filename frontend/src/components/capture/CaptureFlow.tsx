@@ -24,6 +24,7 @@ import { ASLTrigger } from '../asl/ASLTrigger';
 import { Button } from '../ui/Button';
 import { Alert, Announcer, Disclosure, Spinner } from '../ui/Feedback';
 import { inputClasses } from '../ui/Field';
+import { VideoTrim } from './VideoTrim';
 import {
   CameraIcon,
   FileVideoIcon,
@@ -155,10 +156,13 @@ export function CaptureFlow({
   const [clientError, setClientError] = useState('');
   const [dragActive, setDragActive] = useState(false);
   const [duration, setDuration] = useState<number | null>(null);
+  const [trimTarget, setTrimTarget] = useState<File | null>(null);
+  const [trimmed, setTrimmed] = useState<{ original: File; result: File } | null>(null);
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [youtubeBusy, setYoutubeBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewAgainRef = useRef<HTMLButtonElement>(null);
+  const trimButtonRef = useRef<HTMLButtonElement>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
   const exclusivePreview = useExclusiveVideo(previewVideoRef);
   const wasRecordingRef = useRef(false);
@@ -177,12 +181,14 @@ export function CaptureFlow({
     maxSeconds,
     onRecorded: (recording) => {
       setClientError('');
+      setTrimmed(null);
       onFile(recording);
     },
   });
   const {
     videoRef,
     state,
+    countdown,
     elapsed,
     error: recorderError,
     supported,
@@ -193,7 +199,9 @@ export function CaptureFlow({
     stopCamera,
   } = recorder;
 
-  const cameraLive = state === 'starting' || state === 'ready' || state === 'recording';
+  const cameraLive = state !== 'idle';
+  const trimming = file !== null && trimTarget === file;
+  const original = trimmed?.result === file ? trimmed.original : null;
   const shownError = clientError || recorderError;
   const errorTitle = clientError ? 'Video not added' : 'Camera unavailable';
 
@@ -255,13 +263,15 @@ export function CaptureFlow({
     }
     setClientError('');
     if (cameraLive) stopCamera();
+    setTrimmed(null);
+    setTrimTarget(null);
     onFile(result.file);
     return true;
   }
 
   async function handleYouTubeImport() {
     const url = youtubeUrl.trim();
-    if (!url || youtubeBusy) return;
+    if (!url || youtubeBusy || trimming) return;
     clearError();
     setClientError('');
     const controller = new AbortController();
@@ -324,6 +334,7 @@ export function CaptureFlow({
     if (cameraLive) return;
     event.preventDefault();
     setDragActive(false);
+    if (trimming) return;
     const dropped = event.dataTransfer.files?.[0];
     if (dropped) acceptFile(dropped);
   }
@@ -333,6 +344,7 @@ export function CaptureFlow({
     clearError();
     setClientError('');
     setDuration(null);
+    setTrimmed(null);
     onFile(null);
   }
 
@@ -341,6 +353,18 @@ export function CaptureFlow({
     clearError();
     setClientError('');
     void startCamera();
+  }
+
+  function closeTrim() {
+    setTrimTarget(null);
+    window.requestAnimationFrame(() => trimButtonRef.current?.focus());
+  }
+
+  function applyTrim(result: File) {
+    if (!file || !acceptFile(result)) return;
+    setTrimmed({ original: original ?? file, result });
+    closeTrim();
+    announce('Trim applied. Check your video, then translate it.');
   }
 
   return (
@@ -381,6 +405,14 @@ export function CaptureFlow({
                   </div>
                 )}
 
+                {state === 'countdown' && (
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center p-3">
+                    <div role="status" aria-atomic="true" className="rounded-full bg-ink/85 px-4 py-1.5 text-white">
+                      Recording starts in <strong className="text-2xl tabular-nums">{countdown}</strong>
+                    </div>
+                  </div>
+                )}
+
                 {state === 'recording' && (
                   <>
                     <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3">
@@ -389,7 +421,7 @@ export function CaptureFlow({
                           className="h-2.5 w-2.5 rounded-full bg-white motion-safe:animate-pulse"
                           aria-hidden="true"
                         />
-                        Recording
+                        Recording · sign now
                       </span>
                       <span
                         role="timer"
@@ -515,7 +547,7 @@ export function CaptureFlow({
               Stop recording
             </Button>
             <p className="text-center text-sm text-ink-muted">
-              Stops automatically after {maxSeconds} seconds.
+              Recording also stops after {maxSeconds} seconds. You can trim the end in the preview.
             </p>
           </div>
         ) : cameraLive ? (
@@ -541,12 +573,41 @@ export function CaptureFlow({
               </Button>
             </div>
             <p className="text-center text-sm leading-snug text-ink-secondary">
-              Check the three cues, then press{' '}
-              <strong className="font-semibold text-ink">Record</strong>.
+              {state === 'countdown'
+                ? 'Wait for the recording indicator before signing.'
+                : 'Press Record when you’re ready for the three-second countdown.'}
             </p>
           </div>
+        ) : file && trimming ? (
+          <VideoTrim file={file} videoRef={previewVideoRef} onApply={applyTrim} onCancel={closeTrim} />
         ) : file ? (
           <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                buttonRef={trimButtonRef}
+                variant="secondary"
+                disabled={disabled}
+                onClick={() => {
+                  cancelYouTubeImport();
+                  setTrimTarget(file);
+                }}
+              >
+                Trim end
+              </Button>
+              {original && (
+                <Button
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => {
+                    if (!acceptFile(original)) return;
+                    closeTrim();
+                    announce('Original video restored.');
+                  }}
+                >
+                  Restore original
+                </Button>
+              )}
+            </div>
             {children}
             <div
               className={cn(
@@ -669,7 +730,7 @@ export function CaptureFlow({
               placeholder="https://www.youtube.com/watch?v=…"
               value={youtubeUrl}
               onChange={(event) => setYoutubeUrl(event.target.value)}
-              disabled={disabled || youtubeBusy || cameraLive}
+              disabled={disabled || youtubeBusy || cameraLive || trimming}
               aria-describedby={youtubeHintId}
               className={cn(inputClasses, 'min-h-11')}
             />
@@ -678,7 +739,7 @@ export function CaptureFlow({
               variant="secondary"
               size="md"
               fullWidth
-              disabled={!youtubeUrl.trim() || youtubeBusy || disabled || cameraLive}
+              disabled={!youtubeUrl.trim() || youtubeBusy || disabled || cameraLive || trimming}
               icon={
                 youtubeBusy ? <Spinner className="h-4 w-4" /> : <VideoIcon className="h-4 w-4" />
               }

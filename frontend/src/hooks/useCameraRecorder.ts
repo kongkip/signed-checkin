@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type CameraState = 'idle' | 'starting' | 'ready' | 'recording';
+export type CameraState = 'idle' | 'starting' | 'ready' | 'countdown' | 'recording';
+
+const COUNTDOWN_SECONDS = 3;
 
 const MIME_CANDIDATES = [
   'video/mp4',
@@ -46,6 +48,7 @@ export function useCameraRecorder(options: {
   maxSecondsRef.current = maxSeconds;
 
   const [state, setState] = useState<CameraState>('idle');
+  const [countdown, setCountdown] = useState(COUNTDOWN_SECONDS);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const [supported] = useState(
@@ -58,6 +61,8 @@ export function useCameraRecorder(options: {
   const clearTimers = useCallback(() => {
     window.clearTimeout(timeoutRef.current);
     window.clearInterval(tickRef.current);
+    timeoutRef.current = undefined;
+    tickRef.current = undefined;
   }, []);
 
   const stopTracks = useCallback(() => {
@@ -141,7 +146,8 @@ export function useCameraRecorder(options: {
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
   }
 
-  const startRecording = useCallback(() => {
+  const beginRecording = useCallback(() => {
+    clearTimers();
     const stream = streamRef.current;
     if (!stream || recorderRef.current?.state === 'recording') return;
     setError('');
@@ -209,6 +215,19 @@ export function useCameraRecorder(options: {
     }
   }, [clearTimers, stopTracks]);
 
+  function startRecording() {
+    if (state !== 'ready' || timeoutRef.current !== undefined) return;
+    setCountdown(COUNTDOWN_SECONDS);
+    setState('countdown');
+
+    const duration = COUNTDOWN_SECONDS * 1000;
+    const deadline = performance.now() + duration;
+    tickRef.current = window.setInterval(() => {
+      setCountdown(Math.max(1, Math.ceil((deadline - performance.now()) / 1000)));
+    }, 100);
+    timeoutRef.current = window.setTimeout(beginRecording, duration);
+  }
+
   const stopCamera = useCallback(() => {
     release();
     setElapsed(0);
@@ -220,6 +239,7 @@ export function useCameraRecorder(options: {
   return {
     videoRef,
     state,
+    countdown,
     elapsed,
     error,
     supported,

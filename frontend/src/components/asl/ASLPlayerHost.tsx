@@ -344,15 +344,17 @@ function usePageOverlayStyle(
 export function ASLPlayerOverlay({
   surface,
   variant = 'page',
+  centered = false,
 }: {
   surface?: string;
   variant?: 'page' | 'sheet' | 'dialog';
+  centered?: boolean;
 }) {
   const { active, closePlayback } = useASL();
   const defaultSurface = useASLSurface();
   const targetSurface = surface ?? defaultSurface;
   const hasActive = active?.selection.surface === targetSurface;
-  const { panelRef, style: pageStyle } = usePageOverlayStyle(active, hasActive, variant);
+  const { panelRef, style: pageStyle } = usePageOverlayStyle(active, hasActive && !centered, variant);
 
   useEffect(() => {
     if (!hasActive) return;
@@ -390,12 +392,11 @@ export function ASLPlayerOverlay({
       id={`asl-player-${targetSurface}`}
       role="region"
       aria-label="ASL player"
-      style={pageStyle}
+      style={centered ? undefined : pageStyle}
       className={cn(
-        'pointer-events-auto z-50 rounded-2xl border border-line bg-surface p-3 shadow-xl motion-safe:animate-fade-in',
-        variant === 'page' && 'fixed overflow-y-auto',
-        variant === 'sheet' && 'absolute overflow-y-auto',
-        variant === 'dialog' && 'absolute overflow-y-auto',
+        'pointer-events-auto z-50 overflow-y-auto rounded-2xl border border-line bg-surface p-3 shadow-xl motion-safe:animate-fade-in',
+        variant === 'page' ? 'fixed' : 'absolute',
+        centered && 'inset-0 m-auto h-fit max-h-[calc(100%_-_1.5rem)] w-[calc(100%_-_1.5rem)] max-w-sm',
       )}
     >
       <ASLPlayerContent variant="overlay" />
@@ -441,6 +442,7 @@ export function ASLWorkspace({
   children,
   surface,
   variant = 'page',
+  centered = false,
   className,
 }: {
   children: ReactNode;
@@ -449,6 +451,7 @@ export function ASLWorkspace({
   mode?: 'auto' | 'review';
   variant?: 'page' | 'sheet' | 'dialog';
   forceOverlay?: boolean;
+  centered?: boolean;
   className?: string;
 }) {
   const defaultSurface = useASLSurface();
@@ -456,7 +459,7 @@ export function ASLWorkspace({
   return (
     <div className={cn('relative flex min-h-0 flex-1', className)}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-      <ASLPlayerOverlay surface={targetSurface} variant={variant} />
+      <ASLPlayerOverlay surface={targetSurface} variant={variant} centered={centered} />
     </div>
   );
 }

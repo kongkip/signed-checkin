@@ -248,7 +248,7 @@ export function PatientApp() {
         }
       />
 
-      <ASLWorkspace surface="app" mode={workspaceMode} variant="page">
+      <ASLWorkspace surface="app" mode={workspaceMode} variant="page" centered={step === 'welcome'}>
         {step === 'welcome' && (
           <WelcomeScreen
             config={config}
