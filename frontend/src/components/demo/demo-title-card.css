@@ -1,0 +1,33 @@
+@media (prefers-reduced-motion: no-preference) {
+  .demo-card-logo {
+    animation: demo-card-logo-reveal 800ms ease-out both;
+  }
+
+  .demo-card-title {
+    animation: demo-card-title-reveal 700ms ease-out 800ms both;
+  }
+
+  .demo-card-fade {
+    animation: demo-card-fade-in var(--reveal-duration) ease-out var(--reveal-delay) both;
+  }
+}
+
+@keyframes demo-card-logo-reveal {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes demo-card-title-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes demo-card-fade-in {
+  from {
+    opacity: 0;
+  }
+}
