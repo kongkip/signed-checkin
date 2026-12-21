@@ -44,10 +44,12 @@ DATABASES = {
 }
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 USE_TZ = True
+HOSTED_DEMO = os.getenv('HOSTED_DEMO', '0') == '1'
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.SessionAuthentication',
+        'checkin.demo.DemoSessionAuthentication' if HOSTED_DEMO
+        else 'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.AllowAny',
@@ -75,6 +77,13 @@ PATIENT_SESSION_HOURS = _int_env('PATIENT_SESSION_HOURS', 24)
 RECOGNITION_TOKEN_MINUTES = _int_env('RECOGNITION_TOKEN_MINUTES', 60)
 RETENTION_DAYS = _int_env('RETENTION_DAYS', 7)
 YOUTUBE_MAX_SECONDS = max(1, _int_env('YOUTUBE_MAX_SECONDS', 60))
+VIDEO_MAX_SECONDS = max(1, _int_env('VIDEO_MAX_SECONDS', 20)) if HOSTED_DEMO else None
+DEMO_DAILY_LIMITS = {
+    'recognition': max(0, _int_env('DEMO_DAILY_RECOGNITIONS', 30)),
+    'avatar': max(0, _int_env('DEMO_DAILY_AVATARS', 20)),
+    'avatar_refresh': max(0, _int_env('DEMO_DAILY_AVATAR_REFRESHES', 40)),
+    'feedback': max(0, _int_env('DEMO_DAILY_FEEDBACK', 20)),
+}
 
 SESSION_COOKIE_AGE = PATIENT_SESSION_HOURS * 3600
 SESSION_COOKIE_HTTPONLY = True
@@ -84,6 +93,9 @@ CSRF_COOKIE_HTTPONLY = False
 SECURE_COOKIES = os.getenv('DJANGO_SECURE_COOKIES', '0') == '1'
 SESSION_COOKIE_SECURE = SECURE_COOKIES
 CSRF_COOKIE_SECURE = SECURE_COOKIES
+if HOSTED_DEMO:
+    # The only ingress is the Compose frontend, which overwrites this header.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(

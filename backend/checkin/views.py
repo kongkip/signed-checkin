@@ -36,6 +36,7 @@ from .avatar_cache import (
     cached_avatar_for_reply,
     download_avatar_video,
 )
+from .demo import reserve_provider_operation, valid_demo_video_duration
 from .models import Feedback, Intake, Recognition, TicketMessage
 from .sign_speak import (
     ALLOWED_SCENARIOS,
@@ -98,7 +99,8 @@ STAGE_TRANSITIONS = {
 
 class _ScopedThrottle(SimpleRateThrottle):
     def get_cache_key(self, request, view):
-        return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+        judge = request.headers.get('X-Demo-Judge') if settings.HOSTED_DEMO else None
+        return self.cache_format % {'scope': self.scope, 'ident': judge or self.get_ident(request)}
 
 
 class RecognizeThrottle(_ScopedThrottle):
@@ -354,7 +356,8 @@ def config(request):
         'avatar_ready': avatar_mode == 'live' and api_key_present,
         'max_video_mb': MAX_VIDEO_BYTES // (1024 * 1024),
         'max_recording_seconds': 15,
-        'max_youtube_seconds': settings.YOUTUBE_MAX_SECONDS,
+        'max_youtube_seconds': 0 if settings.HOSTED_DEMO else settings.YOUTUBE_MAX_SECONDS,
+        'max_upload_seconds': settings.VIDEO_MAX_SECONDS,
         'retention_days': settings.RETENTION_DAYS,
         'patient_session_hours': settings.PATIENT_SESSION_HOURS,
         'asl_default_preference': 'asl-first',
@@ -447,6 +450,8 @@ def asl_review_video(request):
             {'error': 'ASL playback is unavailable in practice mode.'},
             status=503,
         )
+    if not reserve_provider_operation('avatar'):
+        return Response({'error': 'Daily demo avatar limit reached. The recognized text is still available.'}, status=429)
 
     try:
         result = generate_avatar(recognition.text)
@@ -519,10 +524,14 @@ def recognize(request):
             return Response({'error': 'Use MP4, WebM or MOV under 30 MB'}, status=400)
         if not _valid_video_signature(upload):
             return Response({'error': 'File does not look like an MP4, WebM or MOV video'}, status=400)
+        if settings.VIDEO_MAX_SECONDS and not valid_demo_video_duration(upload, settings.VIDEO_MAX_SECONDS):
+            return Response({'error': f'Use a playable video no longer than {settings.VIDEO_MAX_SECONDS} seconds.'}, status=400)
 
     scenario = request.data.get('scenario', 'appointment')
     if scenario not in ALLOWED_SCENARIOS:
         return Response({'error': 'Unknown mock scenario'}, status=400)
+    if mode == 'live' and not reserve_provider_operation('recognition'):
+        return Response({'error': 'Daily demo recognition limit reached. You can still request a human interpreter.'}, status=429)
 
     try:
         result = translate(upload, scenario)
@@ -579,6 +588,8 @@ def youtube_import(request):
     the existing recognize flow. The temporary server copy is removed once the
     response finishes.
     """
+    if settings.HOSTED_DEMO:
+        return Response({'error': 'YouTube imports are disabled for the hosted demo.'}, status=403)
     throttled = _throttled(YouTubeThrottle, request)
     if throttled:
         return throttled
@@ -759,7 +770,7 @@ def _apply_avatar_entry(intake, entry):
     intake.avatar_cache_key = entry.key
 
 
-def _refresh_avatar_for_reply(intake, reply, *, cache_reply=True):
+def _refresh_avatar_for_reply(request, intake, reply, *, cache_reply=True):
     """Use a cached avatar video when eligible, or generate a new one."""
     intake.avatar_text = reply
     intake.avatar_error = ''
@@ -776,6 +787,16 @@ def _refresh_avatar_for_reply(intake, reply, *, cache_reply=True):
             intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
             return
 
+    if settings.HOSTED_DEMO and _throttled(AslPlaybackThrottle, request):
+        intake.avatar_status = Intake.AVATAR_STATUS_FAILED
+        intake.avatar_error = 'rate_limit'
+        intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
+        return
+    if not reserve_provider_operation('avatar'):
+        intake.avatar_status = Intake.AVATAR_STATUS_FAILED
+        intake.avatar_error = 'daily_limit'
+        intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
+        return
     intake.avatar_status = Intake.AVATAR_STATUS_PENDING
     intake.save(update_fields=_AVATAR_UPDATE_FIELDS)
     try:
@@ -817,6 +838,8 @@ def _refresh_avatar_for_reply(intake, reply, *, cache_reply=True):
 
 
 def _refresh_intake_avatar(intake):
+    if not reserve_provider_operation('avatar_refresh'):
+        return False
     try:
         result = refresh_avatar_url(intake.avatar_job_id)
     except SignSpeakError as exc:
@@ -1175,7 +1198,7 @@ def detail(request, pk):
             ):
                 # Fixed replies use the shared saved-video cache; custom messages
                 # are signed on demand and stay with this ticket only.
-                _refresh_avatar_for_reply(intake, reply, cache_reply=reply in REPLIES)
+                _refresh_avatar_for_reply(request, intake, reply, cache_reply=reply in REPLIES)
         return Response(serialize_ticket(intake))
 
     if _is_staff(request):
@@ -1239,7 +1262,7 @@ def feedback(request, pk):
         provider_status='local_only',
     )
 
-    if recognition.mode == Recognition.MODE_LIVE:
+    if recognition.mode == Recognition.MODE_LIVE and reserve_provider_operation('feedback'):
         try:
             provider_result = submit_feedback(segment_id, rating, correction, comment)
             item.sent_to_provider = True

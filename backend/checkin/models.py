@@ -3,6 +3,17 @@ import uuid
 from django.db import models
 
 
+class DemoUsage(models.Model):
+    day = models.DateField()
+    operation = models.CharField(max_length=20)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['day', 'operation'], name='unique_demo_usage_day_operation'),
+        ]
+
+
 class Recognition(models.Model):
     """Server-side record of one recognition attempt.
 

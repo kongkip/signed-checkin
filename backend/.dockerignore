@@ -1,4 +1,5 @@
 .env
+.env.*
 asl_assets/
 db.sqlite3
 __pycache__/

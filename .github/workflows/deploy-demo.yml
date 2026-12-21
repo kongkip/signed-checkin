@@ -1,0 +1,71 @@
+name: Deploy Signed Check-In demo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-checkin-digitalocean-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: hackathon-demo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ship the reviewed commit over SSH
+        shell: bash
+        env:
+          DROPLET_HOST: ${{ vars.DROPLET_HOST }}
+          DROPLET_USER: ${{ vars.DROPLET_USER }}
+          DROPLET_SSH_PORT: ${{ vars.DROPLET_SSH_PORT || '22' }}
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
+          SIGNED_CHECKIN_ENV: ${{ secrets.SIGNED_CHECKIN_ENV }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${DROPLET_HOST:?}" "${DROPLET_USER:?}" "${DROPLET_SSH_KEY:?}"
+          : "${DROPLET_KNOWN_HOSTS:?}" "${SIGNED_CHECKIN_ENV:?}"
+          [[ $DROPLET_USER =~ ^[a-z_][a-z0-9_-]*$ && $DROPLET_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ $DROPLET_SSH_PORT =~ ^[0-9]{1,5}$ ]]
+          staging=$(mktemp -d)
+          incoming=''
+          target="$DROPLET_USER@$DROPLET_HOST"
+          options=(-i "$staging/key" -o IdentitiesOnly=yes -o BatchMode=yes
+                   -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$staging/known_hosts")
+          cleanup() {
+            if [[ $incoming =~ ^/opt/signed-checkin/incoming\.[A-Za-z0-9]+$ ]]; then
+              ssh "${options[@]}" -p "$DROPLET_SSH_PORT" "$target" "rm -rf -- '$incoming'" || true
+            fi
+            rm -rf -- "$staging"
+          }
+          trap cleanup EXIT
+          printf '%s\n' "$DROPLET_SSH_KEY" > "$staging/key"
+          printf '%s\n' "$DROPLET_KNOWN_HOSTS" > "$staging/known_hosts"
+          printf '%s\n' "$SIGNED_CHECKIN_ENV" > "$staging/app.env"
+          commit=$(git rev-parse HEAD)
+          git archive --format=tar.gz --output="$staging/release.tar.gz" "$commit"
+          incoming=$(ssh "${options[@]}" -p "$DROPLET_SSH_PORT" "$target" \
+            'umask 077; mktemp -d /opt/signed-checkin/incoming.XXXXXXXX')
+          [[ $incoming =~ ^/opt/signed-checkin/incoming\.[A-Za-z0-9]+$ ]]
+          scp "${options[@]}" -P "$DROPLET_SSH_PORT" "$staging/release.tar.gz" "$staging/app.env" "$target:$incoming/"
+          ssh "${options[@]}" -p "$DROPLET_SSH_PORT" "$target" bash -s -- "$incoming" "$commit" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          incoming=$1
+          release="/opt/signed-checkin/releases/$2"
+          if [[ ! -d $release ]]; then
+            mkdir -- "$incoming/source"
+            tar -xzf "$incoming/release.tar.gz" -C "$incoming/source"
+            mv -T -- "$incoming/source" "$release"
+          fi
+          bash "$release/scripts/deploy.sh" "$incoming/app.env"
+          REMOTE

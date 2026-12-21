@@ -248,6 +248,7 @@ export function TranslateFlow({
         )}
         <CaptureFlow
           maxSeconds={config.max_recording_seconds}
+          maxUploadSeconds={config.max_upload_seconds}
           maxYouTubeSeconds={config.max_youtube_seconds}
           maxBytes={maxBytes}
           file={file}

@@ -127,6 +127,7 @@ export type AppConfig = {
   avatar_ready: boolean;
   max_video_mb: number;
   max_recording_seconds: number;
+  max_upload_seconds?: number | null;
   max_youtube_seconds: number;
   retention_days: number;
   patient_session_hours: number;

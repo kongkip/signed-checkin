@@ -61,4 +61,4 @@ The [import command](../backend/checkin/management/commands/import_asl_video.py)
 - Explicit live feedback can be forwarded for a returned segment. Failed forwards and mock feedback remain local. Missing provider confidence stays unset.
 - Run `docker compose exec backend python manage.py purge_expired` to delete expired local ticket data and stale unused recognitions. Schedule this separately for any longer-lived installation. The command leaves shared avatar assets and provider-side resources in place.
 
-Keep the prototype local and use synthetic data with authorized signers only.
+Use synthetic data with authorized signers only. The [restricted DigitalOcean demo](deployment.md) schedules local purging, disables YouTube imports and caps live web operations. Its management commands can still use provider credits when explicitly invoked.

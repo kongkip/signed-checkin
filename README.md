@@ -107,7 +107,9 @@ IRIS 5 Glimpse returned the intended message on the final take. These are qualit
 
 The different recognition outputs are why patients stay in control of what they send. The camera preview has a framing guide and reminders to keep the face and hands visible. Patients can replay the clip to check their framing before translation, then compare it with the editable draft, re-record, or explicitly confirm. Direct interpreter requests stay available throughout the flow. Written instructions and replies remain available when signed playback is unavailable, and patients can type replies once a request is open. AI-generated signing needs Deaf-led review. Reviewed or human-recorded clips can replace generated instructions.
 
-Use synthetic data for non-clinical reception only. Keep the demo local and exclude clinical interpretation, medical, and emergency workflows. See [data handling and retention](docs/sign-speak-integration.md#data-handling).
+Use synthetic data for non-clinical reception only. Exclude clinical interpretation, medical, and emergency workflows. See [data handling and retention](docs/sign-speak-integration.md#data-handling).
+
+For an invitation-only hackathon demo on an existing Droplet, see the [DigitalOcean deployment runbook](docs/deployment.md).
 
 ## Architecture
 

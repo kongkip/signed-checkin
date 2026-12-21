@@ -4,7 +4,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from checkin.models import Intake, Recognition
+from checkin.models import DemoUsage, Intake, Recognition
 
 
 class Command(BaseCommand):
@@ -19,6 +19,7 @@ class Command(BaseCommand):
             ticket_message__isnull=True,
             created_at__lt=now - timedelta(days=1),
         ).delete()
+        DemoUsage.objects.filter(day__lt=cutoff.date()).delete()
         self.stdout.write(
             f'Purged {intakes_deleted} intake-related rows older than '
             f'{settings.RETENTION_DAYS} days and {stale_recognitions} stale recognition rows.'

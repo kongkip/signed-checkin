@@ -1,0 +1,15 @@
+# Requires Docker Compose 2.24.4 or newer for !override.
+services:
+  backend:
+    environment:
+      CSRF_TRUSTED_ORIGINS: https://signed-checkin.nasradius.com:5173
+  frontend:
+    ports: !override ['0.0.0.0:5173:8443']
+    volumes:
+      - ./frontend/nginx/tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - type: bind
+        source: ${SIGNED_CHECKIN_SHARED:-/opt/signed-checkin/shared}/tls
+        target: /etc/nginx/demo-tls
+        read_only: true
+        bind:
+          create_host_path: false

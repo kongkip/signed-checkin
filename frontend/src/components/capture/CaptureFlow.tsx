@@ -128,6 +128,7 @@ function FramingOverlay({ maskId }: { maskId: string }) {
 
 type CaptureFlowProps = {
   maxSeconds: number;
+  maxUploadSeconds?: number | null;
   maxYouTubeSeconds: number;
   maxBytes: number;
   file: File | null;
@@ -145,6 +146,7 @@ type CaptureFlowProps = {
  */
 export function CaptureFlow({
   maxSeconds,
+  maxUploadSeconds,
   maxYouTubeSeconds,
   maxBytes,
   file,
@@ -669,7 +671,8 @@ export function CaptureFlow({
               </Button>
             </div>
             <p className="text-sm leading-snug text-ink-muted">
-              Record up to {maxSeconds} seconds, or upload an MP4, WebM or MOV up to {maxMb} MB.
+              Record up to {maxSeconds} seconds, or upload an MP4, WebM or MOV up to {maxMb} MB
+              {maxUploadSeconds ? ` and ${maxUploadSeconds} seconds` : ''}.
               You can also drag a file onto the video box.
             </p>
           </div>
@@ -706,53 +709,55 @@ export function CaptureFlow({
 
         {asideExtra}
 
-        <Disclosure summary="Import from YouTube">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleYouTubeImport();
-            }}
-            className="space-y-2"
-          >
-            <label htmlFor={youtubeInputId} className="block text-sm font-semibold text-ink">
-              YouTube link
-            </label>
-            <p id={youtubeHintId} className="text-sm leading-snug text-ink-muted">
-              Public videos only, up to {youtubeLimit} seconds. We delete the temporary copy after
-              you check it.
-            </p>
-            <input
-              id={youtubeInputId}
-              type="url"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="https://www.youtube.com/watch?v=…"
-              value={youtubeUrl}
-              onChange={(event) => setYoutubeUrl(event.target.value)}
-              disabled={disabled || youtubeBusy || cameraLive || trimming}
-              aria-describedby={youtubeHintId}
-              className={cn(inputClasses, 'min-h-11')}
-            />
-            <Button
-              type="submit"
-              variant="secondary"
-              size="md"
-              fullWidth
-              disabled={!youtubeUrl.trim() || youtubeBusy || disabled || cameraLive || trimming}
-              icon={
-                youtubeBusy ? <Spinner className="h-4 w-4" /> : <VideoIcon className="h-4 w-4" />
-              }
+        {youtubeLimit > 0 && (
+          <Disclosure summary="Import from YouTube">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleYouTubeImport();
+              }}
+              className="space-y-2"
             >
-              {youtubeBusy ? 'Downloading…' : 'Use link'}
-            </Button>
-            {youtubeBusy && (
-              <p role="status" className="text-sm font-medium text-ink-secondary">
-                Downloading a temporary copy from YouTube…
+              <label htmlFor={youtubeInputId} className="block text-sm font-semibold text-ink">
+                YouTube link
+              </label>
+              <p id={youtubeHintId} className="text-sm leading-snug text-ink-muted">
+                Public videos only, up to {youtubeLimit} seconds. We delete the temporary copy after
+                you check it.
               </p>
-            )}
-          </form>
-        </Disclosure>
+              <input
+                id={youtubeInputId}
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://www.youtube.com/watch?v=…"
+                value={youtubeUrl}
+                onChange={(event) => setYoutubeUrl(event.target.value)}
+                disabled={disabled || youtubeBusy || cameraLive || trimming}
+                aria-describedby={youtubeHintId}
+                className={cn(inputClasses, 'min-h-11')}
+              />
+              <Button
+                type="submit"
+                variant="secondary"
+                size="md"
+                fullWidth
+                disabled={!youtubeUrl.trim() || youtubeBusy || disabled || cameraLive || trimming}
+                icon={
+                  youtubeBusy ? <Spinner className="h-4 w-4" /> : <VideoIcon className="h-4 w-4" />
+                }
+              >
+                {youtubeBusy ? 'Downloading…' : 'Use link'}
+              </Button>
+              {youtubeBusy && (
+                <p role="status" className="text-sm font-medium text-ink-secondary">
+                  Downloading a temporary copy from YouTube…
+                </p>
+              )}
+            </form>
+          </Disclosure>
+        )}
       </aside>
     </div>
   );

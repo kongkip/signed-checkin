@@ -1,0 +1,125 @@
+name: signed-checkin-prod
+
+x-database-env: &database-env
+  POSTGRES_DB: checkin
+  POSTGRES_USER: checkin
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
+
+x-maintenance-env: &maintenance-env
+  <<: *database-env
+  DB_HOST: db
+  DJANGO_DEBUG: '0'
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in the deployment environment}
+  RETENTION_DAYS: ${RETENTION_DAYS:-2}
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment: *database-env
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [storage]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U checkin -d checkin']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    image: signed-checkin-prod-backend:${SIGNED_CHECKIN_RELEASE:-local}
+    build: ./backend
+    environment:
+      <<: *maintenance-env
+      HOSTED_DEMO: '1'
+      DJANGO_SECURE_COOKIES: '1'
+      ALLOWED_HOSTS: signed-checkin.nasradius.com
+      CSRF_TRUSTED_ORIGINS: https://signed-checkin.nasradius.com
+      STAFF_USERNAME: ${STAFF_USERNAME:-demo-reception}
+      STAFF_PASSWORD: ${STAFF_PASSWORD:?Set STAFF_PASSWORD in the deployment environment}
+      RECOGNITION_MODE: live
+      SIGN_SPEAK_API_KEY: ${SIGN_SPEAK_API_KEY:?Set SIGN_SPEAK_API_KEY in the deployment environment}
+      SIGN_SPEAK_MODEL: iris.5.glimpse
+      AVATAR_MODE: live
+      SIGN_SPEAK_AVATAR_MODEL: slg.3.md
+      SIGN_SPEAK_AVATAR_ID: ${SIGN_SPEAK_AVATAR_ID:-default-female}
+      DEMO_DAILY_RECOGNITIONS: ${DEMO_DAILY_RECOGNITIONS:-30}
+      DEMO_DAILY_AVATARS: ${DEMO_DAILY_AVATARS:-20}
+      DEMO_DAILY_AVATAR_REFRESHES: ${DEMO_DAILY_AVATAR_REFRESHES:-40}
+      DEMO_DAILY_FEEDBACK: ${DEMO_DAILY_FEEDBACK:-20}
+      VIDEO_MAX_SECONDS: ${VIDEO_MAX_SECONDS:-20}
+      ASL_PLAYBACK_RATE: ${ASL_PLAYBACK_RATE:-10/min}
+    volumes:
+      - aslassets:/app/asl_assets
+    networks: [app, storage]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, urllib.request;
+          request = urllib.request.Request('http://127.0.0.1:8000/api/config/', headers={'Host': 'signed-checkin.nasradius.com'});
+          state = json.load(urllib.request.urlopen(request, timeout=3));
+          raise SystemExit(0 if state['live_ready'] and state['avatar_ready'] else 1)
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  frontend:
+    image: signed-checkin-prod-frontend:${SIGNED_CHECKIN_RELEASE:-local}
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    ports: ['127.0.0.1:5173:8080']
+    volumes:
+      - type: bind
+        source: ${SIGNED_CHECKIN_SHARED:-/opt/signed-checkin/shared}/auth
+        target: /etc/nginx/demo-auth
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [app]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, 'test -s /etc/nginx/demo-auth/judges.htpasswd && wget -q -O /dev/null http://127.0.0.1:8081/healthz']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  purge:
+    image: signed-checkin-prod-backend:${SIGNED_CHECKIN_RELEASE:-local}
+    pull_policy: never
+    environment: *maintenance-env
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          if python manage.py purge_expired && python manage.py clearsessions; then
+            sleep 3600
+          else
+            sleep 60
+          fi
+        done
+    networks: [storage]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  app:
+  storage:
+    internal: true
+
+volumes:
+  postgres:
+  aslassets:
